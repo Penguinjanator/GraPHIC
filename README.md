@@ -108,7 +108,7 @@ from graphic.pic2d.electrospray_p3m import ElectrosprayP3MConfig, ElectrosprayP3
 
 ## Manuscript, Interactive 3D & Reproducibility
 
-- **Compiled 26-Page Publication PDF (11 Figures, 0 Overfulls):** [`modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.pdf`](modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.pdf)
+- **Compiled 28-Page Publication PDF (12 Figures, 0 Overfulls):** [`modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.pdf`](modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.pdf)
 - **Paper Sources (LaTeX & Markdown):** [`modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.tex`](modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.tex) · [`modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.md`](modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.md)
 - **Interactive 60 FPS WebGL2 3D Thruster Showcase (9 Real H100 Scenes):** [`modern/visualization/graphic_3d_showcase.html`](modern/visualization/graphic_3d_showcase.html)
 - **RTX 5090 / CUDA Warp 4K 3D Ray-Marchers:** [`modern/scripts/render_3d_thruster_showcase.py`](modern/scripts/render_3d_thruster_showcase.py) · [`modern/scripts/render_3d_universal_ep.py`](modern/scripts/render_3d_universal_ep.py)
