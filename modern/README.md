@@ -2,6 +2,8 @@
 
 This directory contains the standalone **GraPHIC** (*Graph-Captured Plasma Hybrid-Implicit Code*) GPU-native kinetic plasma simulator, runnable thruster examples, verification suite, interactive 3D showcase, and publication manuscript.
 
+> See [`../HOW_TO_USE.md`](../HOW_TO_USE.md) for setup, runnable CLI commands, and verified Python API examples, and [`../AGENTS.md`](../AGENTS.md) for AI coding agents.
+
 ## Directory Layout
 
 - `src/graphic/` — Public `import graphic` entrypoint (`graphic.pic2d`)

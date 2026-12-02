@@ -7,6 +7,8 @@
 [![NVIDIA Warp & CUDA](https://img.shields.io/badge/GPU-NVIDIA%20Warp%20%2B%20CUDA-76b900.svg)](modern/pyproject.toml)
 [![Verification Tests](https://img.shields.io/badge/PIC2D%20Tests-1%2C083%20core%20tests-0b7a0b.svg)](modern/tests/pic2d)
 
+> **Quickstart & AI Agent Docs:** Read [`HOW_TO_USE.md`](HOW_TO_USE.md) for the complete setup, CLI benchmark, and verified Python API guide, and [`AGENTS.md`](AGENTS.md) for the machine-scannable AI coding-agent contract.
+
 > **Companion CFT Archive:** Legacy 2017 RMIT FYP code and historical cusped-field thruster simulation datasets remain preserved at [`terrorproforma/open-cft`](https://github.com/terrorproforma/open-cft).
 
 ---
