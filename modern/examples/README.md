@@ -1,0 +1,17 @@
+# GraPHIC Thruster Examples
+
+Every electric-propulsion thruster family supported by **GraPHIC** can be run out of the box on NVIDIA CUDA GPUs (or multi-core CPU via `--device cpu`):
+
+| Thruster Family | Example Command (`--quick` GPU smoke) |
+| :--- | :--- |
+| **Hall Thruster (2D Axial-Azimuthal ECDI — Charoy 2019)** | `python modern/scripts/bench_paper_charoy2019.py --quick --device cuda` |
+| **Annular Hall Thruster (2D-rz SPT-100 vs. LIF)** | `python modern/scripts/bench_paper_spt100.py --quick --device cuda` |
+| **Cusped-Field / HEMPT (Brandt 2016 + 10-Rung GPU Ablation)** | `python modern/scripts/bench_paper_ablation_ladder.py --device cuda` |
+| **Gridded Ion Thruster — NSTAR Single-Aperture Optics + CEX** | `python modern/scripts/bench_paper_git_optics.py --quick --device cuda` |
+| **Gridded Ion Thruster — Unscaled 30 cm Ring-Cusp Chamber** | `python modern/scripts/bench_paper_git_discharge.py --quick --device cuda` |
+| **Penning Crossed-Field Spoke (LANDMARK 2D)** | `python modern/scripts/bench_paper_penning_spoke.py --quick --device cuda` |
+| **Magnetic Nozzle / Helicon Plume & Detachment** | `python modern/scripts/bench_paper_magnetic_nozzle.py --quick --device cuda` |
+| **Electrospray / ILIS Hybrid GPU P3M + 0.50 m ToF** | `python modern/scripts/bench_paper_electrospray.py --quick --device cuda` |
+| **3D3V Azimuthal Spokes (Zero Tunable alpha)** | `python modern/scripts/bench_paper_3d3v_spokes.py --quick --device cuda` |
+| **100k-Step Energy Conservation (ECsim vs. Explicit)** | `python modern/scripts/bench_paper_energy_conservation.py --quick --device cuda` |
+| **Turner et al. (2013) Helium RF-CCP Benchmark** | `python modern/scripts/bench_paper_turner2013.py --quick --device cuda` |

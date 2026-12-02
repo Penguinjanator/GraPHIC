@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "graphic-pic"
+version = "1.0.0"
+description = "GraPHIC (Graph-Captured Plasma Hybrid-Implicit Code): GPU-native CUDA-graph-captured energy-conserving semi-implicit PIC-MCC/DSMC and hybrid 3D P3M engine"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Angus Muffatti" }]
+dependencies = ["numpy>=1.24,<3"]
+
+[project.optional-dependencies]
+gpu = ["warp-lang>=1.14,<2"]
+viz = ["matplotlib>=3.8", "scipy>=1.11"]
+test = ["pytest>=8"]
+dev = ["mypy>=1.11", "ruff>=0.6", "pytest>=8"]
+all = ["warp-lang>=1.14,<2", "matplotlib>=3.8", "scipy>=1.11", "pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["graphic*", "cft_revival*"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --import-mode=importlib"
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

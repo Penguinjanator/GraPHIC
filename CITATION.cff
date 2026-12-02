@@ -1,0 +1,67 @@
+cff-version: 1.2.0
+message: >-
+  If you use GraPHIC in your research, please cite this software and the
+  associated publications below.
+title: "GraPHIC: Sub-Nanosecond GPU-Native Kinetic Plasma Simulation for Electric Propulsion"
+type: software
+abstract: >-
+  GraPHIC (Graph-Captured Plasma Hybrid-Implicit Code) is a GPU-native,
+  CUDA-graph-captured energy-conserving semi-implicit PIC-MCC/DSMC and hybrid
+  3D P3M kinetic plasma simulation engine spanning the electric-propulsion
+  spectrum: Hall thrusters, cusped-field/HEMPT thrusters, gridded ion optics
+  and unscaled ring-cusp discharge chambers, Penning spokes, magnetic nozzles,
+  electrospray/ILIS plumes, and RF capacitively coupled plasmas.
+authors:
+  - family-names: Muffatti
+    given-names: Angus
+version: 1.0.0
+date-released: 2026-12-02
+license: MIT
+repository-code: https://github.com/terrorproforma/GraPHIC
+url: https://github.com/terrorproforma/GraPHIC
+keywords:
+  - particle-in-cell
+  - PIC-MCC
+  - ECsim
+  - CUDA graphs
+  - GPU multigrid
+  - P3M
+  - electric propulsion
+  - Hall thruster
+  - cusped-field thruster
+  - gridded ion thruster
+  - magnetic nozzle
+  - electrospray
+  - NVIDIA Warp
+references:
+  - type: article
+    title: >-
+      High Fidelity Multi-Objective Design Optimization of a Downscaled
+      Cusped Field Thruster
+    authors:
+      - family-names: Fahey
+        given-names: Thomas
+      - family-names: Muffatti
+        given-names: Angus
+      - family-names: Ogawa
+        given-names: Hideaki
+    year: 2017
+    journal: Aerospace
+    volume: 4
+    issue: 4
+    doi: 10.3390/aerospace4040055
+  - type: conference-paper
+    title: >-
+      Multi-objective Design Optimisation of a Small Scale Cusped Field
+      Thruster for Micro-satellite Platforms
+    authors:
+      - family-names: Muffatti
+        given-names: Angus
+      - family-names: Ogawa
+        given-names: Hideaki
+    year: 2017
+    collection-title: >-
+      Proceedings of the 31st International Symposium on Space Technology and
+      Science
+    notes: ISTS 2017-b-32
+    url: https://archive.ists.ne.jp/upload_pdf/2017-b-32.pdf
