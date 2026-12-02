@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "graphic-pic"
+version = "1.0.0"
+description = "GraPHIC (Graph-Captured Plasma Hybrid-Implicit Code): Sub-nanosecond GPU-native kinetic plasma simulator for electric propulsion"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Angus Muffatti" }]
+keywords = [
+  "plasma",
+  "particle-in-cell",
+  "pic-mcc",
+  "ecsim",
+  "electric-propulsion",
+  "hall-thruster",
+  "cuda",
+  "nvidia-warp",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+  "numpy>=1.24,<3",
+  "warp-lang>=1.14,<2",
+]
+
+[project.urls]
+Homepage = "https://github.com/terrorproforma/GraPHIC"
+Repository = "https://github.com/terrorproforma/GraPHIC"
+Documentation = "https://github.com/terrorproforma/GraPHIC/blob/main/HOW_TO_USE.md"
+
+[project.optional-dependencies]
+viz = ["matplotlib>=3.8", "scipy>=1.11"]
+test = ["pytest>=8"]
+dev = ["mypy>=1.11", "ruff>=0.6", "pytest>=8"]
+all = ["matplotlib>=3.8", "scipy>=1.11", "pytest>=8"]
+
+[project.scripts]
+graphic = "graphic.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["modern/src"]
+include = ["graphic*", "cft_revival*"]
+
+[tool.setuptools.package-data]
+"cft_revival.pic2d" = ["cuda/*.cu", "spec_data/*.json", "spec_data/*.sha256"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --import-mode=importlib"
+testpaths = ["modern/tests"]
+pythonpath = ["modern/src", "modern"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
