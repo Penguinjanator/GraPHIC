@@ -1,6 +1,6 @@
 # GraPHIC — Graph-Captured Plasma Hybrid-Implicit Code
 
-**A sub-nanosecond-per-particle, CUDA-graph-captured energy-conserving semi-implicit PIC-MCC/DSMC and hybrid 3D P3M architecture spanning the entire electric-propulsion spectrum.**
+**A sub-nanosecond-per-particle, CUDA-graph-captured energy-conserving semi-implicit PIC-MCC/DSMC and hybrid 3D P3M architecture for low-temperature and partially magnetized plasmas, validated across RF capacitive, Penning, and electric-propulsion regimes.**
 
 [![PyPI](https://img.shields.io/pypi/v/graphic-pic.svg)](https://pypi.org/project/graphic-pic/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
