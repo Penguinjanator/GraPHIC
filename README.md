@@ -20,6 +20,14 @@ graphic run git-optics --quick --device cuda
 
 ---
 
+## Live Real-Data GPU Simulation: Powis et al. (2025) Rotating Penning Spoke
+
+100% real `256×256` (`~17.5M` live particles, `Δt = 40 ps`, exact FP64 Boris + exact discrete FD DST-I Poisson) frames captured directly from GraPHIC's `TileSmem2DEngine` on a single RTX 5090 (`35.4 ps/particle-step`), resolving the spontaneous `m = 1` rotating spiral spoke (`~43 kHz`) and fine-scale density-shedding filaments driving collisionless cross-field electron transport:
+
+![GraPHIC Real GPU Simulation: Powis et al. (2025) Rotating Penning Spoke Animation](modern/paper/figures/powis2025_spoke_animation.gif)
+
+---
+
 ## 4K GPU-Ray-Marched 3D Showcase (100% Real NVIDIA H100 Simulation Data)
 
 Every volumetric plasma cloud, magnetic flux ribbon, and discrete electrospray ion below is ray-marched directly on RTX 5090 CUDA from the actual NVIDIA H100 simulation outputs — plus an offline **60 FPS Interactive 9-Scene WebGL2 3D Viewer** in [`modern/visualization/graphic_3d_showcase.html`](modern/visualization/graphic_3d_showcase.html).
@@ -108,7 +116,7 @@ from graphic.pic2d.electrospray_p3m import ElectrosprayP3MConfig, ElectrosprayP3
 
 ## Manuscript, Interactive 3D & Reproducibility
 
-- **Compiled 28-Page Publication PDF (12 Figures, 0 Overfulls):** [`modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.pdf`](modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.pdf)
+- **Compiled 29-Page Publication PDF (13 Figures, 0 Overfulls):** [`modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.pdf`](modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.pdf)
 - **Paper Sources (LaTeX & Markdown):** [`modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.tex`](modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.tex) · [`modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.md`](modern/paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.md)
 - **Interactive 60 FPS WebGL2 3D Thruster Showcase (9 Real H100 Scenes):** [`modern/visualization/graphic_3d_showcase.html`](modern/visualization/graphic_3d_showcase.html)
 - **RTX 5090 / CUDA Warp 4K 3D Ray-Marchers:** [`modern/scripts/render_3d_thruster_showcase.py`](modern/scripts/render_3d_thruster_showcase.py) · [`modern/scripts/render_3d_universal_ep.py`](modern/scripts/render_3d_universal_ep.py)
