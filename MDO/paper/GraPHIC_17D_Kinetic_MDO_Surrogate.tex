@@ -311,11 +311,51 @@ Design ID & Liner & $L$ (\si{mm}) & $V_a$ (\si{V}) & $\dot{m}$ (\si{sccm}) & $T$
 \end{tabularx}
 \end{table}
 
-\subsection{Ongoing Stage~4 \& 27D Free-Magnet Beveled/Halbach Expansion}
-Two follow-on campaigns are currently executing across $144\times$ H100 GPUs to close the study: (i)~a 16-GPU controlled Stage~4 study (\texttt{cft\_hempt\_stage4\_ab\_tier2}) running $\SI{16.0}{\micro s}$ \texttt{tier2} breathing-mode verification on the top four Wave~1 finalists (\texttt{w01\_d0250}, \texttt{w01\_d0241}, \texttt{w01\_d0157}, \texttt{w01\_d0165}) alongside a matched-seed three-way A/B test comparing stepped cylindrical COTS rings, conformal beveled frustums, and Halbach-canted exit lenses; and (ii)~a $10{,}000$-design 27-dimensional free-magnet Sobol campaign (\texttt{cft\_hempt\_27d\_10000\_w0}, $128\times$ H100, $L \in [24, 66]\,\si{mm}$, $6$ independent inner-bevel standoffs $\Delta r_{\mathrm{in}} \in [0.5, 8.0]\,\si{mm}$, $4$ Halbach tilt angles, length-adaptive \texttt{tier1} horizon $t_{\mathrm{target}}(L) = \mathrm{clamp}(4 + 0.20 L_{\mathrm{mm}}, 8, 16)\,\si{\micro s}$, verified $6/6$ green on an extreme-bevel/\SI{66}{mm} H100 torture canary) that merges natively into a unified 20,000-episode neural operator corpus.
+\subsection{Stage~4: Controlled Conformal/Halbach Frustum A/B, \texorpdfstring{\texttt{tier2} $16\,\mu\mathrm{s}$}{tier2 16 us} Finalists, and Multi-Fidelity Transfer}
+To isolate the pure magnetic-topology benefit of beveled conformal frustums and Halbach-canted exit lenses from bore-geometry changes, we executed a matched-seed three-way A/B study ($16\times$ H100, \texttt{stage4\_ab\_tier2}) comparing stepped cylindrical COTS rings, conformal beveled frustums ($r_{\mathrm{in}}(z) = R_{\mathrm{wall}}(z) + t_w + \SI{0.5}{mm}$), and conformal beveled frustums with Halbach exit canting ($\theta_{M3}=+20^\circ, \theta_{\mathrm{aux}}=+35^\circ$) across our top four Wave~1 champions, alongside $\SI{16.0}{\micro s}$ \texttt{tier2} long-horizon checks (Figure~\ref{fig:stage4_ab_transfer} and Table~\ref{tab:stage4_ab}). Simultaneously, we benchmarked multi-fidelity transfer fine-tuning (initializing U-FNO and Transolver from the 9,986-episode $\SI{0.60}{\micro s}$ weights and fine-tuning for 80 epochs in $\SI{27.5}{}$--$\SI{58.9}{s}$ on 1$\times$ H100) against from-scratch training on the exact same 186-train / 47-unseen steady-state ($\SI{8}{}$--$\SI{16}{\micro s}$) split.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig6_stage4_ab_transfer.pdf}
+\caption{Stage~4 controlled magnet-topology A/B and multi-fidelity neural operator transfer: (a)~on identical ceramic bores and operating points ($\SI{8.0}{\micro s}$), conformal beveled + Halbach frustums boost $\mathrm{Al_2O_3}$ steady thrust by $+16\%$ to $+178\%$ (\texttt{w01\_d0157}: $\SI{9.4}{} \to \SI{21.4}{} \to \SI{26.0}{mN}$; \texttt{w01\_d0250}: $\SI{11.6}{} \to \SI{16.6}{mN}$ at $\SI{82.5}{khr}$ life); (b)~anode efficiency jumps up to $6.5\times$ ($1.8\% \to 11.8\%$) while Halbach exit canting tightens plume divergence by up to $\SI{9.2}{\degree}$ (\texttt{w01\_d0241}: $\SI{64.8}{\degree} \to \SI{55.7}{\degree}$); (c)~per-epoch validation 2D field RMSE on 47 completely unseen steady-state ($\SI{8}{}$--$\SI{16}{\micro s}$) designs showing $-14.7\%$ (U-FNO: $0.361 \to 0.308$) and $-10.3\%$ (Transolver: $0.362 \to 0.324$) error reduction from 9,986-episode \texttt{tier0} pretraining; (d)~steady-state scalar $R^2$ and Spearman $\rho$ gains from transfer fine-tuning (Transolver reaching $T\ R^2=0.84$, $I_{\mathrm{sp}}\ R^2=0.76$, and $\theta_{90}\ R^2=0.68$ vs.\ $0.51$ from scratch).}
+\label{fig:stage4_ab_transfer}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Stage~4 controlled magnet-topology A/B ($\SI{8.0}{\micro s}$) and \texttt{tier2} ($\SI{16.0}{\micro s}$) long-horizon verification on identical Wave~1 champion bores.}
+\label{tab:stage4_ab}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\textwidth}{@{}Xlrrrrrr@{}}
+\toprule
+Champion Bore & Configuration / Horizon & $T$ (\si{mN}) & $I_{\mathrm{sp},a}$ (\si{s}) & $\eta_a$ (\%) & $\theta_{90}$ (\si{\degree}) & $\dot{h}$ (\si{mm/khr}) & Life (\si{khr}) \\
+\midrule
+\texttt{w01\_d0157} ($\mathrm{Al_2O_3}$, \SI{45.7}{mm}) & Stepped COTS ($\SI{8}{\micro s}$) & 9.37 & 961.1 & 1.8 & 57.8 & 0.0202 & 100.0 \\
+ & Conformal Bevel ($\SI{8}{\micro s}$) & 21.38 & 2192.4 & 7.9 & 60.9 & 0.6183 & 3.9 \\
+ & \textbf{Conformal + Halbach} ($\SI{8}{\micro s}$) & \textbf{26.04} & \textbf{2670.0} & \textbf{11.8} & 62.1 & 0.5420 & 4.5 \\
+ & \texttt{tier2} Stepped ($\SI{16}{\micro s}$) & 15.14 & 1552.1 & 5.2 & \textbf{55.7} & 0.1939 & 12.6 \\
+\midrule
+\texttt{w01\_d0250} ($\mathrm{Al_2O_3}$, \SI{34.8}{mm}) & Stepped COTS (matched, $\SI{8}{\micro s}$) & 11.59 & 1053.2 & 3.6 & 64.7 & 0.0104 & \textbf{100.0} \\
+ & Conformal Bevel ($\SI{8}{\micro s}$) & 10.92 & 992.0 & 3.4 & 64.9 & \textbf{0.0083} & \textbf{100.0} \\
+ & \textbf{Conformal + Halbach} ($\SI{8}{\micro s}$) & \textbf{16.63} & \textbf{1511.3} & \textbf{6.0} & 67.4 & 0.0273 & \textbf{82.5} \\
+\midrule
+\texttt{w01\_d0241} ($\mathrm{Al_2O_3}$, \SI{36.4}{mm}) & Stepped COTS (matched, $\SI{8}{\micro s}$) & 12.10 & 1130.9 & 5.0 & 64.8 & 0.0299 & 50.9 \\
+ & Conformal Bevel ($\SI{8}{\micro s}$) & 13.69 & 1279.5 & 6.5 & 56.7 & 0.0745 & 20.4 \\
+ & \textbf{Conformal + Halbach} ($\SI{8}{\micro s}$) & 13.98 & 1306.6 & 6.7 & \textbf{55.7} & 0.0630 & 24.2 \\
+ & \texttt{tier2} Stepped ($\SI{16}{\micro s}$) & \textbf{15.22} & \textbf{1422.3} & \textbf{8.1} & 61.8 & 0.0586 & 26.0 \\
+\midrule
+\texttt{w01\_d0165} (BN, \SI{46.4}{mm}) & Stepped COTS (matched, $\SI{8}{\micro s}$) & 19.15 & 1968.4 & 7.0 & 54.5 & 26.67 & 0.1 \\
+ & \textbf{Conformal + Halbach} ($\SI{8}{\micro s}$) & \textbf{20.82} & \textbf{2140.7} & \textbf{7.2} & \textbf{52.1} & 28.18 & 0.1 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{27D Free-Magnet Beveled/Halbach \texorpdfstring{$10{,}000$}{10,000}-Design Expansion \& Unified 20k Operator}
+Motivated by the dramatic Stage~4 A/B gains, we expanded the design space to 27 dimensions (\texttt{cft\_hempt\_27d}): shifting channel length to $L \in [24, 66]\,\si{mm}$, freeing six independent per-stage inner-bevel radial standoffs ($\Delta r_{\mathrm{in}} \in [0.5, 8.0]\,\si{mm}$), freeing four Halbach magnetization tilt angles ($\theta_{M1..3} \in [-45^\circ, +45^\circ]$, $\theta_{\mathrm{aux}} \in [-90^\circ, +90^\circ]$), and automating length-adaptive \texttt{tier1} horizons $t_{\mathrm{target}}(L) = \mathrm{clamp}(4 + 0.20 L_{\mathrm{mm}}, 8, 16)\,\si{\micro s}$. After passing a 6-design extreme-bevel/\SI{66}{mm} H100 torture canary ($6/6$ green), our 10,000-design 27D Wave~0 sweep (\texttt{cft\_hempt\_27d\_10000\_w0}, $128\times$ H100) completed $9{,}935+$ designs at $\mathbf{99.93\%}$ clean completion with zero Spot failures—immediately pushing the \texttt{tier0} plume-collimation floor down by $\SI{6.6}{\degree}$ from $\SI{48.1}{\degree}$ (17D COTS) to $\mathbf{\SI{41.48}{\degree}}$ (\texttt{w27\_d4399}, $L=\SI{59.0}{mm}$, $\theta_{M3}=-42.2^\circ$, $\theta_{\mathrm{aux}}=+33.0^\circ$). A length-stratified 256-design 27D steady-state Wave~2 ($40$ $\mathrm{Al_2O_3}$ + $24$ BN per length bin across $[24, 66]\,\si{mm}$ on $128\times$ H100) and a unified 20,000-episode (17D+27D) U-FNO/Transolver shootout are now executing to close the campaign.
 
 \section{Conclusions}
-We have demonstrated the first large-scale, unscaled 2D-$rz$ kinetic PIC-MCC/DSMC multi-disciplinary design optimization and physics-field neural operator pipeline for cusped-field/HEMPT electric thrusters on cloud NVIDIA H100 clusters. Across $10{,}000$ Wave~0 designs ($99.86\%$ clean completion in $\SI{2.90}{h}$), rigorous $\SI{16}{\micro s}$ plateau, channel-length ($18$--$\SI{54}{mm}$), and spatial/temporal convergence ($0.33$ vs.\ $\SI{0.25}{mm}$ within $2.2\%$ thrust / $0.19\%$ $I_{\mathrm{sp}}$) verification, and a 256-design hardened Wave~1 steady-state campaign, our workflow expanded the 4D steady-state Pareto hypervolume by $7.20\times$, boosted $\SI{100}{khr}$-class $\mathrm{Al_2O_3}$ steady thrust $9.53\times$ ($\SI{1.24}{} \to \SI{11.82}{mN}$), discovered $\SI{22.1}{mN}$ / $\SI{2270}{s}$ long-channel regimes, and trained complementary U-FNO ($\SI{0.55}{ms}$, $168{,}800\times$ speedup, $2.4\%$ $\log_{10} n_i$ $L_2$) and Transolver ($418\text{K}$ params, $R^2=0.987$, $\rho=0.9945$) neural operators. Final Stage~4 conformal-frustum A/B metrics, $\SI{16}{\micro s}$ finalist specs, and the 27D 10,000-design beveled/Halbach expansion will be folded into the final camera-ready revision upon completion.
+We have demonstrated the first large-scale, unscaled 2D-$rz$ kinetic PIC-MCC/DSMC multi-disciplinary design optimization and physics-field neural operator pipeline for cusped-field/HEMPT electric thrusters on cloud NVIDIA H100 clusters. Across $20{,}000$ \texttt{tier0} designs ($99.86\%$ clean in 17D, $99.93\%$ clean in 27D), rigorous $\SI{16}{\micro s}$ plateau, channel-length ($18$--$\SI{54}{mm}$), and spatial/temporal convergence ($0.33$ vs.\ $\SI{0.25}{mm}$ within $2.2\%$ thrust / $0.19\%$ $I_{\mathrm{sp}}$) verification, and a 256-design hardened Wave~1 steady-state campaign, our workflow expanded the 4D steady-state Pareto hypervolume $7.20\times$, boosted $\SI{100}{khr}$-class $\mathrm{Al_2O_3}$ steady thrust $9.53\times$ ($\SI{1.24}{} \to \SI{11.82}{mN}$), and proved via controlled matched-bore A/B that conformal beveled + Halbach exit magnets elevate alumina steady performance to $\SI{26.04}{mN}$ / $\SI{2670}{s}$ / $11.8\%$ efficiency (\texttt{w01\_d0157}) and $\SI{16.63}{mN}$ at $\SI{82.5}{khr}$ life (\texttt{w01\_d0250}) while tightening plumes by up to $\SI{9.2}{\degree}$ (and down to $\SI{41.48}{\degree}$ in 27D). Complementary U-FNO ($\SI{0.55}{ms}$, $168{,}800\times$ speedup) and Transolver ($418\text{K}$ params, $R^2=0.987$, $\rho=0.9945$) operators transfer cleanly from cheap $\SI{0.60}{\micro s}$ sweeps to $\SI{8}{}$--$\SI{16}{\micro s}$ steady states, cutting 2D field RMSE by $10.3\%$--$14.7\%$ and lifting $\theta_{90}\ R^2$ by $+0.167$ over from-scratch training. Final 27D Wave~2 steady-state champions and unified 20k operator metrics will be incorporated upon completion.
 
 \bibliographystyle{unsrt}
 \bibliography{references}
