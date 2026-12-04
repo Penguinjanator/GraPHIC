@@ -12,7 +12,9 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.patches import Polygon, Rectangle
+from matplotlib.lines import Line2D
+from matplotlib.patches import FancyBboxPatch, Polygon, Rectangle
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 from scipy.stats import spearmanr
 
 from cft_revival.pic2d.models import ChannelGeometry, Grid2D
@@ -94,84 +96,112 @@ def _draw_thruster(ax, params: dict, *, annotate: bool = False, title: str = "")
         is_aux = idx >= 3
         col = "#f97316" if is_aux else ("#ef4444" if is_pos else "#3b82f6")
         pts = [(z0, ria), (z1, rib), (z1, rob), (z0, roa)]
-        ax.add_patch(Polygon(pts, closed=True, facecolor=col, alpha=0.84, edgecolor="#1e293b", lw=0.95, zorder=5))
+        ax.add_patch(Polygon(pts, closed=True, facecolor=col, alpha=0.86, edgecolor="#1e293b", lw=0.95 if annotate else 0.75, zorder=5))
         zc = 0.5 * (z0 + z1)
         rc = 0.25 * (ria + rib + roa + rob)
-        tilt_rad = np.radians(float(ring.get("tilt_deg", 0.0)))
+        tilt_deg = float(ring.get("tilt_deg", 0.0))
+        tilt_rad = np.radians(tilt_deg)
         sgn = 1.0 if is_pos else -1.0
-        dz_a = sgn * np.cos(tilt_rad) * 0.30 * (z1 - z0)
-        dr_a = sgn * np.sin(tilt_rad) * 0.30 * min(z1 - z0, 0.5 * (roa - ria + rob - rib))
-        if z1 - z0 > 2.2:
-            ax.annotate("", xy=(zc + dz_a, rc + dr_a), xytext=(zc - dz_a, rc - dr_a),
-                        arrowprops=dict(arrowstyle="->", color="white", lw=1.15), zorder=6)
-        if annotate:
-            lbl = "Aux" if is_aux else f"$M_{idx + 1}$"
-            ax.text(zc, max(roa, rob) + 0.9, lbl, ha="center", va="bottom", fontsize=7.8, fontweight="bold", color="#0f172a", zorder=7)
+        w_ax = z1 - z0
+        h_rad = 0.5 * ((roa - ria) + (rob - rib))
+        half_len = 0.30 * (min(w_ax, h_rad) if abs(tilt_deg) > 1e-3 else w_ax)
+        dz_a = sgn * np.cos(tilt_rad) * half_len
+        dr_a = sgn * np.sin(tilt_rad) * half_len
+        if w_ax > 2.2:
+            ax.annotate(
+                "", xy=(zc + dz_a, rc + dr_a), xytext=(zc - dz_a, rc - dr_a),
+                arrowprops=dict(
+                    arrowstyle="->", color="white",
+                    lw=1.25 if annotate else 0.9,
+                    mutation_scale=9.5 if annotate else 6.5,
+                    shrinkA=0, shrinkB=0,
+                ),
+                zorder=6,
+            )
+        if annotate and not is_aux:
+            lbl = f"$M_{idx + 1}$"
+            lx = zc - (1.8 if idx == 2 else 0.0)
+            ax.text(
+                lx, max(roa, rob) + 0.85, lbl, ha="center", va="bottom",
+                fontsize=7.8, fontweight="bold", color="#0f172a", zorder=7,
+                bbox=dict(boxstyle="round,pad=0.10", fc="white", ec="none", alpha=0.72),
+            )
 
     # Side-mounted cathode outside housing & beam
     cz0, cz1 = lay.cathode_z_start_m * 1e3, lay.cathode_z_end_m * 1e3
     cr0, cr1 = lay.cathode_r_inner_m * 1e3, lay.cathode_r_outer_m * 1e3
-    ax.add_patch(Rectangle((cz0, cr0), cz1 - cz0, cr1 - cr0, facecolor="#10b981", alpha=0.90, edgecolor="#064e3b", lw=1.0, zorder=6))
+    ax.add_patch(Rectangle((cz0, cr0), cz1 - cz0, cr1 - cr0, facecolor="#10b981", alpha=0.92, edgecolor="#064e3b", lw=1.0 if annotate else 0.75, zorder=6))
 
     z_ex = lay.z_exit_m * 1e3
     ax.axvline(z_ex, color="#64748b", ls="--", lw=0.95, zorder=3)
     ax.axhline(0.0, color="#0f172a", ls="-.", lw=0.8, zorder=3)
 
     if annotate:
+        halo = dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.84)
         for si, (zz, rr) in enumerate(zip(wp_z, wp_r)):
             ax.scatter([zz], [rr], color="#dc2626", s=26, zorder=8, edgecolor="white", lw=0.6)
             if si == 0:
-                ax.text(zz + 0.9, rr + 2.9, r"$R_0$", ha="left", va="bottom", fontsize=8.0, fontweight="bold", color="#991b1b", zorder=8)
+                ax.text(zz + 1.1, rr - 0.5, r"$R_0$", ha="left", va="top", fontsize=7.6, fontweight="bold", color="#991b1b", zorder=8, bbox=halo)
+            elif si == 3:
+                ax.text(zz - 1.3, rr - 1.1, r"$R_3$", ha="right", va="top", fontsize=7.6, fontweight="bold", color="#991b1b", zorder=8, bbox=halo)
             else:
-                off_x = -2.0 if si == 3 else 0.0
-                ax.text(zz + off_x, rr - 1.2, f"$R_{si}$", ha="center", va="top", fontsize=8.0, fontweight="bold", color="#991b1b", zorder=8)
+                ax.text(zz, rr - 1.1, f"$R_{si}$", ha="center", va="top", fontsize=7.6, fontweight="bold", color="#991b1b", zorder=8, bbox=halo)
         for si in range(3):
             za, zb = wp_z[si], wp_z[si + 1]
-            ax.annotate("", xy=(zb, 2.2), xytext=(za, 2.2), arrowprops=dict(arrowstyle="<->", color="#0f172a", lw=0.85), zorder=7)
-            ax.text(0.5 * (za + zb), 3.0, f"$L_{si + 1}$", ha="center", va="bottom", fontsize=7.6, fontweight="bold", color="#0f172a", zorder=7)
+            ax.annotate("", xy=(zb, 1.3), xytext=(za, 1.3), arrowprops=dict(arrowstyle="<->", color="#0f172a", lw=0.85, shrinkA=0, shrinkB=0), zorder=7)
+            ax.text(0.5 * (za + zb), 2.0, f"$L_{si + 1}$", ha="center", va="bottom", fontsize=7.4, fontweight="bold", color="#0f172a", zorder=7, bbox=halo)
         ax.annotate(
             r"Ceramic $t_w, \varepsilon_r$",
-            xy=(0.5 * (wp_z[1] + wp_z[2]), 0.5 * (wp_r[1] + wp_r[2]) + 0.5 * tw),
-            xytext=(1.5, 31.0), fontsize=7.6, fontweight="bold", color="#334155",
-            arrowprops=dict(arrowstyle="->", color="#475569", lw=0.9), zorder=8,
+            xy=(wp_z[1], wp_r[1] + 0.55 * tw),
+            xytext=(1.0, 31.8), fontsize=7.5, fontweight="bold", color="#334155",
+            arrowprops=dict(arrowstyle="->", color="#475569", lw=0.9), zorder=8, bbox=halo,
         )
         m2 = lay.magnet_rings[1]
         ax.annotate(
             r"$t_{\mathrm{mag}}, B_{\mathrm{rem},1..3}$",
-            xy=(0.5 * (m2["z_a_m"] + m2["z_b_m"]) * 1e3 + 2.4, m2["r_out_m"] * 1e3),
-            xytext=(15.5, 40.2), fontsize=7.6, fontweight="bold", color="#1e3a8a",
-            arrowprops=dict(arrowstyle="->", color="#1e3a8a", lw=0.9), zorder=8,
+            xy=(m2["z_b_m"] * 1e3 - 2.0, m2["r_out_m"] * 1e3),
+            xytext=(7.0, 42.0), fontsize=7.5, fontweight="bold", color="#1e3a8a",
+            arrowprops=dict(arrowstyle="->", color="#1e3a8a", lw=0.9), zorder=8, bbox=halo,
         )
         maux = lay.magnet_rings[-1]
         ax.annotate(
             r"Aux ($\alpha_{\mathrm{aux}}, \Delta z_{M3}$)",
-            xy=(0.5 * (maux["z_a_m"] + maux["z_b_m"]) * 1e3, maux["r_out_m"] * 1e3),
-            xytext=(34.5, 42.2), fontsize=7.5, fontweight="bold", color="#9a3412",
-            arrowprops=dict(arrowstyle="->", color="#9a3412", lw=0.9), zorder=8,
+            xy=(0.5 * (maux["z_a_m"] + maux["z_b_m"]) * 1e3, maux["r_out_m"] * 1e3 + 0.2),
+            xytext=(32.6, 36.2), ha="right", fontsize=7.4, fontweight="bold", color="#9a3412",
+            arrowprops=dict(arrowstyle="->", color="#9a3412", lw=0.9), zorder=8, bbox=halo,
         )
         ax.annotate(
             "Side Cathode\n(outside housing)",
             xy=(0.5 * (cz0 + cz1), cr1),
-            xytext=(cz1 + 3.0, cr1 + 4.0), fontsize=7.4, fontweight="bold", color="#065f46",
-            arrowprops=dict(arrowstyle="->", color="#065f46", lw=0.9), zorder=8,
+            xytext=(44.5, 40.5), fontsize=7.3, fontweight="bold", color="#065f46",
+            arrowprops=dict(arrowstyle="->", color="#065f46", lw=0.9), zorder=8, bbox=halo,
         )
-        ax.text(1.4, 5.2, "Anode\n$V_a, \\dot{m}$", fontsize=7.2, fontweight="bold", color="#b91c1c", zorder=8)
-        ax.text(z_ex + 1.0, 44.2, "Exit ($j=68$)", fontsize=7.2, color="#475569", zorder=8)
-        ax.text(z_ex + 15.5, 11.0, "Plume & Beam\n(60 axial cells)", fontsize=7.6, style="italic", color="#1e293b", ha="center", zorder=7)
-        ax.text(1.5, 0.3, "Symmetry axis $r = 0$", fontsize=7.0, va="bottom", color="#334155")
+        ax.annotate(
+            r"Anode ($V_a, \dot{m}$)",
+            xy=(0.2, 5.1),
+            xytext=(2.6, 5.1), va="center", fontsize=6.9, fontweight="bold", color="#b91c1c",
+            arrowprops=dict(arrowstyle="->", color="#b91c1c", lw=0.85), zorder=8, bbox=halo,
+        )
+        ax.text(z_ex + 1.0, 46.2, "Exit ($j=68$)", va="top", fontsize=7.2, fontweight="bold", color="#475569", zorder=8, bbox=halo)
+        ax.text(z_ex + 15.0, 12.0, "Plume & Beam\n(60 axial cells)", fontsize=7.4, style="italic", color="#1e293b", ha="center", zorder=7, bbox=halo)
+        ax.text(z_ex + 15.0, 1.2, "Symmetry axis $r = 0$", fontsize=7.0, ha="center", va="bottom", color="#334155", zorder=7, bbox=halo)
 
     ax.set_xlim(-1.0, (lay.z_exit_m + lay.plume_length_m) * 1e3)
     ax.set_ylim(0.0, lay.plume_radius_m * 1e3)
-    ax.set_title(title, fontsize=9.0, fontweight="bold" if annotate else "normal")
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_title(title, fontsize=8.8 if annotate else 8.4, fontweight="bold" if annotate else "normal", pad=5)
     return cf
 
 
 def make_fig0():
     prob = CFTHemptMDOProblem()
-    fig = plt.figure(figsize=(10.2, 6.7), dpi=220)
-    # Clean 2-row layout: full-width annotated schematic on top + 4-panel morphing gallery below!
-    gs = fig.add_gridspec(2, 4, height_ratios=[1.55, 1.0], wspace=0.18, hspace=0.36)
-    ax_main = fig.add_subplot(gs[0, :])
+    fig = plt.figure(figsize=(10.4, 6.45), dpi=220)
+    # 2-row layout: top = strict 1:1 annotated schematic + compact legend card;
+    # bottom = 1x4 morphing gallery with proportional widths so all 4 share exact 1:1 mm scale & identical height.
+    outer = fig.add_gridspec(2, 1, height_ratios=[2.12, 1.0], hspace=0.34)
+    top_gs = outer[0].subgridspec(1, 2, width_ratios=[1.92, 1.0], wspace=0.14)
+    ax_main = fig.add_subplot(top_gs[0, 0])
+    ax_leg = fig.add_subplot(top_gs[0, 1])
 
     p_schem = dict(prob.nominal)
     p_schem.update({
@@ -180,13 +210,53 @@ def make_fig0():
     })
     cf = _draw_thruster(
         ax_main, p_schem, annotate=True,
-        title="(a) 17D Coupled Cut-Cell CFT/HEMPT Architecture & Real Amperian Magnetic Flux",
+        title="(a) 17D Coupled Cut-Cell CFT/HEMPT Architecture (1:1 mm Scale)",
     )
     ax_main.set_xlabel("Axial coordinate $z$ (mm)")
     ax_main.set_ylabel("Radial coordinate $r$ (mm)")
-    cbar = fig.colorbar(cf, ax=ax_main, fraction=0.028, pad=0.015)
+    divider = make_axes_locatable(ax_main)
+    cax = divider.append_axes("right", size="3.8%", pad=0.10)
+    cbar = fig.colorbar(cf, cax=cax, ticks=[0, 50, 100, 150, 200, 250, 300, 350])
     cbar.set_label(r"$|\mathbf{B}|$ (mT)", fontsize=8.5)
     cbar.ax.tick_params(labelsize=7.8)
+
+    # Clean visual legend & parameterization summary panel beside (a)
+    ax_leg.axis("off")
+    ax_leg.set_xlim(0.0, 1.0)
+    ax_leg.set_ylim(0.0, 1.0)
+    ax_leg.add_patch(FancyBboxPatch(
+        (0.02, 0.02), 0.96, 0.96,
+        boxstyle="round,pad=0.02,rounding_size=0.03",
+        facecolor="#f8fafc", edgecolor="#cbd5e1", lw=0.95,
+    ))
+    ax_leg.text(0.50, 0.935, "Architecture & Component Key", ha="center", va="top",
+                fontsize=8.8, fontweight="bold", color="#0f172a")
+    ax_leg.plot([0.07, 0.93], [0.875, 0.875], color="#cbd5e1", lw=0.8)
+
+    legend_handles = [
+        Rectangle((0, 0), 1, 1, facecolor="#ef4444", alpha=0.86, edgecolor="#1e293b", lw=0.8, label=r"$+z\ \mathrm{Sm_2Co_{17}}$ ring ($M_1, M_3$)"),
+        Rectangle((0, 0), 1, 1, facecolor="#3b82f6", alpha=0.86, edgecolor="#1e293b", lw=0.8, label=r"$-z\ \mathrm{Sm_2Co_{17}}$ ring ($M_2$)"),
+        Rectangle((0, 0), 1, 1, facecolor="#f97316", alpha=0.86, edgecolor="#1e293b", lw=0.8, label=r"Aux exit ring ($\alpha_{\mathrm{aux}}, \Delta z_{M3}$)"),
+        Rectangle((0, 0), 1, 1, facecolor="#fef08a", edgecolor="#334155", lw=0.9, label=r"$\mathrm{Al_2O_3}$ ceramic ($\varepsilon_r = 9.8$)"),
+        Rectangle((0, 0), 1, 1, facecolor="#e2e8f0", edgecolor="#334155", lw=0.9, label=r"BN ceramic ($\varepsilon_r = 4.5$)"),
+        Rectangle((0, 0), 1, 1, facecolor="#10b981", alpha=0.92, edgecolor="#064e3b", lw=0.8, label="Side hollow cathode"),
+        Line2D([0], [0], color="#dc2626", lw=3.2, label=r"Anode plane ($z=0,\ V_a,\ \dot{m}$)"),
+        Line2D([0], [0], color="#0369a1", lw=1.0, label=r"Amperian flux $\psi(r,z)$"),
+        Line2D([0], [0], color="#64748b", lw=1.0, ls="--", label="Pinned exit plane ($j = 68$)"),
+    ]
+    ax_leg.legend(
+        handles=legend_handles, loc="upper left", bbox_to_anchor=(0.05, 0.865),
+        frameon=False, fontsize=7.55, handlelength=1.55, handletextpad=0.65, labelspacing=0.48,
+    )
+    ax_leg.plot([0.07, 0.93], [0.245, 0.245], color="#cbd5e1", lw=0.8)
+    ax_leg.text(
+        0.08, 0.215,
+        "All panels drawn at strict 1:1\n"
+        "mm-per-mm aspect ($\\Delta r = 0.50$ mm,\n"
+        "$R_{\\mathrm{plume}} = 48$ mm, $96\\times 128$ grid).\n"
+        "Gallery (b1–b4) shares identical scale.",
+        ha="left", va="top", fontsize=7.2, color="#334155", linespacing=1.35,
+    )
 
     gallery = [
         ("Nominal Bore", dict(prob.nominal)),
@@ -194,8 +264,14 @@ def make_fig0():
         ("Short Wide Flare", {**prob.nominal, "r_anode_mm": 7.0, "r_c1_mm": 11.0, "r_c2_mm": 14.5, "r_exit_mm": 17.5, "l_stage1_mm": 7.0, "l_stage2_mm": 8.0, "l_stage3_mm": 8.0, "aux_magnet_ratio": 0.40}),
         ("Beveled+Tilted Frustum", {**prob.nominal, "r_anode_mm": 12.0, "r_c1_mm": 6.5, "r_c2_mm": 14.0, "r_exit_mm": 9.0, "l_stage1_mm": 14.0, "l_stage2_mm": 14.0, "l_stage3_mm": 14.0, "aux_magnet_ratio": 0.45, "wall_eps_r": 9.8, "conformal_magnets": True, "mag_tilt_m1_deg": 25.0, "mag_tilt_m2_deg": -35.0, "mag_tilt_m3_deg": 30.0}),
     ]
+    # Exact physical axial spans for equal-height, equal-mm-scale gallery panels
+    g_widths = []
+    for _, gp in gallery:
+        lay_g = resolve_cft_hempt_layout(gp, radial_cells=96, channel_axial_cells=68, plume_axial_cells=60)
+        g_widths.append((lay_g.z_exit_m + lay_g.plume_length_m) * 1e3 + 1.0)
+    bot_gs = outer[1].subgridspec(1, 4, width_ratios=g_widths, wspace=0.14)
     for gi, (gtitle, gp) in enumerate(gallery):
-        ax_g = fig.add_subplot(gs[1, gi])
+        ax_g = fig.add_subplot(bot_gs[0, gi])
         _draw_thruster(ax_g, gp, annotate=False, title=f"(b{gi + 1}) {gtitle}")
         ax_g.set_xlabel("$z$ (mm)", fontsize=8.2)
         if gi == 0:
@@ -207,7 +283,7 @@ def make_fig0():
     fig.savefig(OUT_FIGS / "fig0_17d_design_space.pdf", bbox_inches="tight")
     fig.savefig("/tmp/fig0_preview.png", bbox_inches="tight", dpi=180)
     plt.close(fig)
-    print("Saved clean 2-row fig0_17d_design_space.pdf")
+    print("Saved 1:1 aspect fig0_17d_design_space.pdf")
 
 
 def make_fig1():
@@ -301,27 +377,36 @@ def make_fig2():
             if pmax <= 1500.0 and pmin >= -400.0:
                 clean_all[cid] = d
 
-    fig, axs = plt.subplots(2, 2, figsize=(9.6, 6.7), dpi=200)
+    fig = plt.figure(figsize=(10.0, 6.25), dpi=200)
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.14, 1.0], wspace=0.36, hspace=0.36)
+    ax00 = fig.add_subplot(gs[0, 0])
+    ax01 = fig.add_subplot(gs[0, 1])
+    ax10 = fig.add_subplot(gs[1, 0])
+    ax11 = fig.add_subplot(gs[1, 1])
 
     curves = [
-        ("w00_d7774", r"w00\_d7774 (#1 T: $0.62\to 2.35$ mN)", "#15803d", "-", 2.2),
-        ("w00_d6219", r"w00\_d6219 (#1 Isp: $0.14\to 1.59$ mN)", "#2563eb", "-", 2.0),
-        ("w00_d0543", r"w00\_d0543 ($0.16\to 1.51$ mN, low ero)", "#7c3aed", "-", 1.8),
-        ("w00_d9139", r"w00\_d9139 (balanced: $0.26\to 1.24$ mN)", "#0891b2", "-", 1.9),
-        ("w00_d0000", r"w00\_d0000 (nominal: $0.15\to 0.41$ mN)", "#0f172a", "--", 1.6),
-        ("w00_d0459", r"w00\_d0459 (seed-flush collapse)", "#dc2626", ":", 1.8),
-        ("w00_d1179", r"w00\_d1179 (seed-flush collapse)", "#f97316", ":", 1.8),
+        ("w00_d7774", r"w00_d7774 (#1 $T$: $0.62\to 2.35$ mN)", "#15803d", "-", 2.2),
+        ("w00_d6219", r"w00_d6219 (#1 $I_{\mathrm{sp}}$: $0.14\to 1.59$ mN)", "#2563eb", "-", 2.0),
+        ("w00_d0543", r"w00_d0543 ($0.16\to 1.51$ mN, low ero)", "#7c3aed", "-", 1.8),
+        ("w00_d9139", r"w00_d9139 (balanced: $0.26\to 1.24$ mN)", "#0891b2", "-", 1.9),
+        ("w00_d0000", r"w00_d0000 (nominal: $0.15\to 0.41$ mN)", "#0f172a", "--", 1.6),
+        ("w00_d0459", "w00_d0459 (seed-flush collapse)", "#dc2626", ":", 1.8),
+        ("w00_d1179", "w00_d1179 (seed-flush collapse)", "#f97316", ":", 1.8),
     ]
     for cid, lbl, col, ls, lw in curves:
         if cid in clean_all:
             tr = clean_all[cid]["diagnostics"]["trajectory"]
-            axs[0, 0].plot([p["t_us"] for p in tr], [p["thrust_mn"] for p in tr], label=lbl, color=col, ls=ls, lw=lw)
-    axs[0, 0].axvline(0.60, color="#64748b", ls="--", lw=1.1)
-    axs[0, 0].text(0.66, 2.02, "Wave 0\n(0.60 us)", fontsize=7.5, color="#475569")
-    axs[0, 0].set_xlabel(r"Plasma simulation time $t$ ($\mu$s)")
-    axs[0, 0].set_ylabel(r"Instantaneous thrust $T(t)$ (mN)")
-    axs[0, 0].set_title(r"(a) $0\to 4.0\ \mu$s Ignition vs.\ Seed-Flush Collapse")
-    axs[0, 0].legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper left", fontsize=6.9)
+            ax00.plot([p["t_us"] for p in tr], [p["thrust_mn"] for p in tr], label=lbl, color=col, ls=ls, lw=lw)
+    ax00.axvline(0.60, color="#64748b", ls="--", lw=1.1)
+    ax00.set_ylim(-0.08, 2.95)
+    ax00.text(
+        0.68, 1.32, "Wave 0\n(0.60 $\\mu$s)", fontsize=7.3, color="#334155", va="center",
+        bbox=dict(boxstyle="round,pad=0.14", fc="white", ec="none", alpha=0.86),
+    )
+    ax00.set_xlabel(r"Plasma simulation time $t$ ($\mu$s)")
+    ax00.set_ylabel(r"Instantaneous thrust $T(t)$ (mN)")
+    ax00.set_title(r"(a) $0\to 4.0\ \mu$s Ignition vs. Seed-Flush Collapse")
+    ax00.legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper left", fontsize=6.5, labelspacing=0.34)
 
     metrics = [
         ("wall_erosion_mm_khr", "Wall Erosion\n" + r"$\dot{h}_{\mathrm{peak}}$"),
@@ -337,49 +422,64 @@ def make_fig2():
         rhos.append(r)
         lbls.append(lbl)
     cols = ["#16a34a" if r > 0.7 else ("#f59e0b" if r > 0.25 else "#dc2626") for r in rhos]
-    bars = axs[0, 1].bar(range(len(rhos)), rhos, color=cols, width=0.52, edgecolor="black", lw=0.6)
-    axs[0, 1].axhline(0.0, color="black", lw=0.8)
-    axs[0, 1].set_ylim(-0.06, 1.08)
-    axs[0, 1].set_xticks(range(len(rhos)))
-    axs[0, 1].set_xticklabels(lbls)
-    axs[0, 1].set_ylabel(r"Spearman $\rho$ (0.60 vs.\ 4.0 $\mu$s)")
-    axs[0, 1].set_title(f"(b) Short-Horizon Rank Fidelity ($n={len(clean_all)}$ Clean Runs)")
+    bars = ax01.bar(range(len(rhos)), rhos, color=cols, width=0.52, edgecolor="black", lw=0.6)
+    ax01.axhline(0.0, color="black", lw=0.8)
+    ax01.set_ylim(-0.06, 1.08)
+    ax01.set_xticks(range(len(rhos)))
+    ax01.set_xticklabels(lbls)
+    ax01.set_ylabel(r"Spearman $\rho$ (0.60 vs. 4.0 $\mu$s)")
+    ax01.set_title(f"(b) Short-Horizon Rank Fidelity ($n={len(clean_all)}$ Clean Runs)")
     for b, r in zip(bars, rhos):
-        axs[0, 1].text(b.get_x() + b.get_width() / 2, r + 0.025, f"{r:+.3f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+        ax01.text(b.get_x() + b.get_width() / 2, r + 0.025, f"{r:+.3f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
 
-    # Real 2D plasma fields of balanced igniter w00_d9139
+    # Real 2D plasma fields of balanced igniter w00_d9139 (strict 1:1 mm-per-mm aspect)
     pv = json.loads(Path("out/cft_hempt_10000_w0/previews/w00_d9139.json").read_text())
     phi_2d = np.array(pv["phi_v"], dtype=np.float64)
     ne_2d = np.array(pv["log10_ne"], dtype=np.float64)
     pmask = np.array(pv["plasma_mask"], dtype=np.float64)
     lay9 = resolve_cft_hempt_layout(pv["params"], radial_cells=96, channel_axial_cells=68, plume_axial_cells=60)
     extent = [0.0, (lay9.z_exit_m + lay9.plume_length_m) * 1e3, 0.0, lay9.plume_radius_m * 1e3]
+    wp9_z = [z * 1e3 for z, _ in lay9.wall_profile_rz_m]
+    wp9_r = [r * 1e3 for _, r in lay9.wall_profile_rz_m]
+    z_ex9 = lay9.z_exit_m * 1e3
 
     phi_m = np.ma.masked_where(pmask < 0.5, phi_2d)
     ne_m = np.ma.masked_where(pmask < 0.5, ne_2d)
 
-    im1 = axs[1, 0].imshow(phi_m, origin="lower", aspect="auto", extent=extent, cmap="inferno")
-    axs[1, 0].set_facecolor("#1e293b")
-    axs[1, 0].axvline(lay9.z_exit_m * 1e3, color="white", ls="--", lw=0.9, alpha=0.8)
-    cb1 = fig.colorbar(im1, ax=axs[1, 0], pad=0.02)
+    im1 = ax10.imshow(phi_m, origin="lower", aspect="equal", extent=extent, cmap="inferno")
+    ax10.set_aspect("equal", adjustable="box")
+    ax10.set_facecolor("#1e293b")
+    ax10.grid(False)
+    ax10.plot(wp9_z, wp9_r, color="#e2e8f0", lw=1.4, alpha=0.95, zorder=4)
+    ax10.axvline(z_ex9, color="white", ls="--", lw=1.0, alpha=0.88, zorder=4)
+    div1 = make_axes_locatable(ax10)
+    cax1 = div1.append_axes("right", size="4.5%", pad=0.08)
+    cb1 = fig.colorbar(im1, cax=cax1)
     cb1.set_label(r"$\phi$ (V)", fontsize=8.2)
-    axs[1, 0].set_xlabel("Axial $z$ (mm)")
-    axs[1, 0].set_ylabel("Radial $r$ (mm)")
-    axs[1, 0].set_title(r"(c) Champion w00\_d9139: 2D Potential $\phi(r,z)$")
+    cb1.ax.tick_params(labelsize=7.8)
+    ax10.set_xlabel("Axial $z$ (mm)")
+    ax10.set_ylabel("Radial $r$ (mm)")
+    ax10.set_title(r"(c) Champion w00_d9139: 2D Potential $\phi(r,z)$")
 
-    im2 = axs[1, 1].imshow(ne_m, origin="lower", aspect="auto", extent=extent, cmap="plasma", vmin=14.5, vmax=18.2)
-    axs[1, 1].set_facecolor("#1e293b")
-    axs[1, 1].axvline(lay9.z_exit_m * 1e3, color="white", ls="--", lw=0.9, alpha=0.8)
-    cb2 = fig.colorbar(im2, ax=axs[1, 1], pad=0.02)
+    im2 = ax11.imshow(ne_m, origin="lower", aspect="equal", extent=extent, cmap="plasma", vmin=14.5, vmax=18.2)
+    ax11.set_aspect("equal", adjustable="box")
+    ax11.set_facecolor("#1e293b")
+    ax11.grid(False)
+    ax11.plot(wp9_z, wp9_r, color="#e2e8f0", lw=1.4, alpha=0.95, zorder=4)
+    ax11.axvline(z_ex9, color="white", ls="--", lw=1.0, alpha=0.88, zorder=4)
+    div2 = make_axes_locatable(ax11)
+    cax2 = div2.append_axes("right", size="4.5%", pad=0.08)
+    cb2 = fig.colorbar(im2, cax=cax2)
     cb2.set_label(r"$\log_{10}(n_e\ [\mathrm{m^{-3}}])$", fontsize=8.2)
-    axs[1, 1].set_xlabel("Axial $z$ (mm)")
-    axs[1, 1].set_ylabel("Radial $r$ (mm)")
-    axs[1, 1].set_title(r"(d) Champion w00\_d9139: Cusp-Confined $\log_{10} n_e(r,z)$")
+    cb2.ax.tick_params(labelsize=7.8)
+    ax11.set_xlabel("Axial $z$ (mm)")
+    ax11.set_ylabel("Radial $r$ (mm)")
+    ax11.set_title(r"(d) Champion w00_d9139: Cusp-Confined $\log_{10} n_e(r,z)$")
 
-    fig.tight_layout()
     fig.savefig(OUT_FIGS / "fig2_cal32_trajectories.pdf", bbox_inches="tight")
+    fig.savefig("/tmp/fig2_preview.png", bbox_inches="tight", dpi=180)
     plt.close(fig)
-    print("Saved fig2_cal32_trajectories.pdf")
+    print("Saved 1:1 aspect fig2_cal32_trajectories.pdf")
 
 
 def make_fig3():
@@ -442,15 +542,15 @@ def make_fig3():
 
 def make_fig4_verification():
     """Figure 5: 16 us Plateau, Channel-Length Settling Law, Grid/dt Convergence, and c=1.0 Cure."""
-    fig, axs = plt.subplots(2, 2, figsize=(9.6, 6.7), dpi=200)
+    fig, axs = plt.subplots(2, 2, figsize=(9.8, 6.8), dpi=200)
 
     # (a) 16 us Steady-State Plateau & Breathing Modes (probe16_tier2)
     p16_curves = [
-        ("w00_d0574", r"w00\_d0574 (10.5 mN, 52.9$^\circ$, 100 khr)", "#15803d", "-", 2.1),
-        ("w00_d0543", r"w00\_d0543 (2.91 mN, 955 s, 100 khr)", "#2563eb", "-", 2.0),
-        ("w00_d6219", r"w00\_d6219 (2.49 mN, ~125 kHz breathing)", "#dc2626", "-", 1.9),
-        ("w00_d3979", r"w00\_d3979 (1.03 mN, 390 s)", "#0891b2", "--", 1.7),
-        ("w00_d3459", r"w00\_d3459 (0.81 mN, 398 s)", "#64748b", ":", 1.6),
+        ("w00_d0574", "w00_d0574 (10.5 mN, 52.9°, 100 khr)", "#15803d", "-", 2.1),
+        ("w00_d0543", "w00_d0543 (2.91 mN, 955 s, 100 khr)", "#2563eb", "-", 2.0),
+        ("w00_d6219", "w00_d6219 (2.49 mN, ~125 kHz breathing)", "#dc2626", "-", 1.9),
+        ("w00_d3979", "w00_d3979 (1.03 mN, 390 s)", "#0891b2", "--", 1.7),
+        ("w00_d3459", "w00_d3459 (0.81 mN, 398 s)", "#64748b", ":", 1.6),
     ]
     for cid, lbl, col, ls, lw in p16_curves:
         fp = Path(f"out/cft_hempt_probe16_tier2/results/{cid}.json")
@@ -460,13 +560,18 @@ def make_fig4_verification():
                 tr = d["diagnostics"]["trajectory"]
                 axs[0, 0].plot([p["t_us"] for p in tr], [p["thrust_mn"] for p in tr], label=lbl, color=col, ls=ls, lw=lw)
     axs[0, 0].axvline(8.0, color="#0f172a", ls="--", lw=1.1)
-    axs[0, 0].text(8.3, 11.2, r"Sweet spot" "\n" r"$t_{\mathrm{ss}}=8\ \mu$s", fontsize=7.6, fontweight="bold", color="#0f172a")
+    axs[0, 0].text(
+        8.25, 4.7, "Steady window\n" + r"$t_{\mathrm{ss}}=8\ \mu$s",
+        fontsize=7.5, fontweight="bold", color="#0f172a",
+        bbox=dict(boxstyle="round,pad=0.22", facecolor="white", edgecolor="#cbd5e1", alpha=0.88),
+    )
+    axs[0, 0].set_ylim(0.0, 14.2)
     axs[0, 0].set_xlabel(r"Plasma simulation time $t$ ($\mu$s)")
     axs[0, 0].set_ylabel(r"Thrust $T(t)$ (mN)")
-    axs[0, 0].set_title(r"(a) $0\to 16\ \mu$s Steady-State Plateau \& Breathing Mode")
-    axs[0, 0].legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper left", fontsize=6.8)
+    axs[0, 0].set_title(r"(a) $0\to 16\ \mu$s Steady-State Plateau & Breathing Mode")
+    axs[0, 0].legend(frameon=True, facecolor="white", framealpha=0.94, loc="upper left", fontsize=6.7)
 
-    # (b) Channel-Length Settling-Time Law (18 -> 42+ mm at 500 V, 5 sccm, Al2O3)
+    # (b) Channel-Length Settling-Time Law (18 -> 54 mm at 500 V, 5 sccm, Al2O3)
     len_colors = {18: "#94a3b8", 24: "#f59e0b", 30: "#2563eb", 36: "#7c3aed", 42: "#16a34a", 48: "#dc2626", 54: "#0f172a"}
     for L in [18, 24, 30, 36, 42, 48, 54]:
         fp = Path(f"out/cft_hempt_len_study/results/len_L{L:02d}mm.json")
@@ -481,13 +586,13 @@ def make_fig4_verification():
                     [p["t_us"] for p in tr],
                     [p["thrust_mn"] for p in tr],
                     color=len_colors[L],
-                    lw=2.1 if L == 42 else 1.7,
-                    label=f"$L={L}$ mm ({o['thrust_mn']:.2f} mN, {o['theta_90_deg']:.1f}$^\\circ$)",
+                    lw=2.1 if L in (42, 54) else 1.65,
+                    label=f"$L={L}$ mm ({o['thrust_mn']:.2f} mN, {o['theta_90_deg']:.1f}°)",
                 )
     axs[0, 1].set_xlabel(r"Plasma simulation time $t$ ($\mu$s)")
     axs[0, 1].set_ylabel(r"Thrust $T(t)$ (mN)")
-    axs[0, 1].set_title(r"(b) Channel-Length Settling Law ($L=42$ mm Wins All Metrics)")
-    axs[0, 1].legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper left", fontsize=7.0)
+    axs[0, 1].set_title(r"(b) Channel-Length Settling Law ($L=18\to 54$ mm)")
+    axs[0, 1].legend(frameon=True, facecolor="white", framealpha=0.94, loc="upper left", fontsize=6.9)
 
     # (c) Grid / Timestep / PPC Convergence on w00_d9139 (8.0 us)
     conv_items = [
@@ -495,8 +600,8 @@ def make_fig4_verification():
         ("conv_ppc_64k_wr8", "0.50 mm\n64k/wr8"),
         ("conv_dt_05ps", "0.50 mm\n5 ps"),
         ("conv_dt_03ps", "0.50 mm\n3 ps"),
-        ("conv_grid_033mm", "0.33 mm\n144x192"),
-        ("conv_grid_025mm", "0.25 mm\n192x256"),
+        ("conv_grid_033mm", "0.33 mm\n144×192"),
+        ("conv_grid_025mm", "0.25 mm\n192×256"),
     ]
     c_lbls, c_T, c_th = [], [], []
     for cid, lbl in conv_items:
@@ -513,19 +618,20 @@ def make_fig4_verification():
     ax_c2.plot(xc, c_th, color="#dc2626", marker="o", lw=1.8, markersize=5.5, label=r"$\theta_{90}$ (deg)")
     axs[1, 0].set_xticks(xc)
     axs[1, 0].set_xticklabels(c_lbls, fontsize=7.2)
+    axs[1, 0].set_ylim(0.0, max(c_T) * 1.16)
     axs[1, 0].set_ylabel(r"Thrust $T$ at $8.0\ \mu$s (mN)", color="#1e3a8a")
     ax_c2.set_ylabel(r"Plume $\theta_{90}$ (deg)", color="#dc2626")
     ax_c2.set_ylim(58, 74)
     ax_c2.grid(False)
-    axs[1, 0].set_title(r"(c) Spatial \& Temporal Convergence (0.33 vs.\ 0.25 mm: 2.2\%)")
+    axs[1, 0].set_title("(c) Spatial & Temporal Convergence (0.33 vs. 0.25 mm: 2.2%)")
     for bi, tv in zip(b_c, c_T):
-        axs[1, 0].text(bi.get_x() + bi.get_width() / 2, tv + 0.06, f"{tv:.2f}", ha="center", va="bottom", fontsize=7.4, fontweight="bold")
+        axs[1, 0].text(bi.get_x() + bi.get_width() / 2, tv + 0.07, f"{tv:.2f}", ha="center", va="bottom", fontsize=7.4, fontweight="bold")
 
     # (d) Brackbill-Forslund c=1.0 + wr=8 Ringing Cure & 16.19 mN Sleeper Recovery
     cure_curves = [
-        ("cure_d0610_c100_wr8", r"w00\_d0610 ($c=1.0$, wr=8): 16.19 mN, 1121 s!", "#15803d", "-", 2.3),
-        ("cure_d2239_c100_wr8", r"w00\_d2239 ($c=1.0$, wr=8): 2.40 mN (clean $\phi$)", "#2563eb", "-", 1.9),
-        ("cure_d2239_c085_wr8", r"w00\_d2239 ($c=0.85$, wr=8): 2.41 mN (0.4\% diff)", "#f97316", "--", 1.7),
+        ("cure_d0610_c100_wr8", "w00_d0610 ($c=1.0$, wr=8): 16.19 mN, 1121 s!", "#15803d", "-", 2.3),
+        ("cure_d2239_c100_wr8", r"w00_d2239 ($c=1.0$, wr=8): 2.40 mN (clean $\phi$)", "#2563eb", "-", 1.9),
+        ("cure_d2239_c085_wr8", "w00_d2239 ($c=0.85$, wr=8): 2.41 mN (0.4% diff)", "#f97316", "--", 1.7),
     ]
     for cid, lbl, col, ls, lw in cure_curves:
         fp = Path(f"out/cft_hempt_conv_study/results/{cid}.json")
@@ -535,14 +641,20 @@ def make_fig4_verification():
                 tr = d["diagnostics"]["trajectory"]
                 axs[1, 1].plot([p["t_us"] for p in tr], [p["thrust_mn"] for p in tr], label=lbl, color=col, ls=ls, lw=lw)
     axs[1, 1].axvline(0.99, color="#dc2626", ls=":", lw=1.2)
-    axs[1, 1].text(1.15, 13.5, "Old $c=0.5$ crashed\nd0610 at 0.99 $\\mu$s!", fontsize=7.4, fontweight="bold", color="#b91c1c")
+    axs[1, 1].text(
+        1.15, 8.8, "Old $c=0.5$ crashed\nd0610 at 0.99 $\\mu$s",
+        fontsize=7.3, fontweight="bold", color="#b91c1c",
+        bbox=dict(boxstyle="round,pad=0.22", facecolor="white", edgecolor="#fecaca", alpha=0.90),
+    )
+    axs[1, 1].set_ylim(0.0, 17.5)
     axs[1, 1].set_xlabel(r"Plasma simulation time $t$ ($\mu$s)")
     axs[1, 1].set_ylabel(r"Thrust $T(t)$ (mN)")
-    axs[1, 1].set_title(r"(d) Implicit Damping Cure ($c=1.0$) \& 16.2 mN Sleeper")
-    axs[1, 1].legend(frameon=True, facecolor="white", framealpha=0.92, loc="upper left", fontsize=6.9)
+    axs[1, 1].set_title("(d) Implicit Damping Cure ($c=1.0$) & 16.2 mN Sleeper")
+    axs[1, 1].legend(frameon=True, facecolor="white", framealpha=0.94, loc="upper left", fontsize=6.8)
 
     fig.tight_layout()
     fig.savefig(OUT_FIGS / "fig4_verification_studies.pdf", bbox_inches="tight")
+    fig.savefig("/tmp/fig4_verification_studies_preview.png", bbox_inches="tight", dpi=180)
     plt.close(fig)
     print("Saved fig4_verification_studies.pdf")
 

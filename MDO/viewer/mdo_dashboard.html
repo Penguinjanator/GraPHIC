@@ -459,7 +459,8 @@ main{padding:14px 0 36px;display:flex;flex-direction:column;gap:14px}
 .canvas-wrap{
   position:relative;
   width:100%;
-  aspect-ratio:16 / 9;
+  min-height:170px;
+  padding:8px;
   background:#05080f;
   border:1px solid var(--line-soft);
   border-radius:6px;
@@ -468,12 +469,23 @@ main{padding:14px 0 36px;display:flex;flex-direction:column;gap:14px}
   align-items:center;
   justify-content:center;
 }
+[data-theme="light"] .canvas-wrap{
+  background:#dfe9ec;
+  border-color:var(--line);
+}
 #fieldCanvas{
-  width:100%;
-  height:100%;
+  width:min(100%, calc(360px * var(--field-ar, 1.3333)));
+  height:auto;
+  aspect-ratio:var(--field-ar, 1.3333);
+  flex:0 0 auto;
   display:block;
   image-rendering:pixelated;
   cursor:crosshair;
+  border-radius:3px;
+  box-shadow:0 0 0 1px rgba(148,163,184,0.28);
+}
+[data-theme="light"] #fieldCanvas{
+  box-shadow:0 1px 4px rgba(16,35,31,0.16), 0 0 0 1px rgba(16,35,31,0.22);
 }
 .canvas-placeholder{
   position:absolute;
@@ -784,8 +796,8 @@ footer{
           </select>
         </div>
         <div class="field-stage">
-          <div class="canvas-wrap">
-            <canvas id="fieldCanvas" width="480" height="270"></canvas>
+          <div class="canvas-wrap" id="fieldCanvasWrap">
+            <canvas id="fieldCanvas" width="48" height="32"></canvas>
             <div class="canvas-placeholder" id="canvasPlaceholder">
               Select a completed design from the Pareto plot or table to load its 2D (r, z) plasma field preview.
             </div>
@@ -961,6 +973,7 @@ window.addEventListener("error", function(ev) {
     currentPreview: null,
     currentPreviewDesignId: null,
     currentGrid: null,
+    currentFieldDomain: null,
     currentMinMax: [0, 1]
   };
 
@@ -1538,9 +1551,12 @@ window.addEventListener("error", function(ev) {
     const canvas = $("fieldCanvas");
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.style.visibility = "hidden";
     state.currentGrid = null;
+    state.currentFieldDomain = null;
     $("canvasPlaceholder").style.display = "flex";
     $("canvasPlaceholder").textContent = message || "Select a completed design to inspect its 2D plasma fields.";
+    $("fieldAxisInfo").textContent = "Axes: horizontal z (axial), vertical r (radial)";
     $("fieldHoverReadout").textContent = "Hover canvas for (r, z) value";
     updateColorbar(null, null);
   }
@@ -1690,6 +1706,141 @@ window.addEventListener("error", function(ev) {
     $("cbarMax").textContent = `${fmtNum(maxV)} ${meta.units}`;
   }
 
+  function resolveFieldDomain(preview, nr, nz) {
+    const fallbackAr = Math.max(0.15, Math.min(16.0, nz / Math.max(1, nr)));
+    const p = preview || {};
+    const design = state.selectedDesignId ? getDesignById(state.selectedDesignId) : null;
+    const params = Object.assign({}, design && design.params ? design.params : {}, p.params || {});
+
+    function makeDomain(zMinMm, zMaxMm, rMinMm, rMaxMm, source, zArrMm, rArrMm) {
+      const zSpan = zMaxMm - zMinMm;
+      const rSpan = rMaxMm - rMinMm;
+      if (!(Number.isFinite(zSpan) && Number.isFinite(rSpan) && zSpan > 0 && rSpan > 0)) {
+        return null;
+      }
+      const ar = Math.max(0.15, Math.min(16.0, zSpan / rSpan));
+      return {
+        zMinMm,
+        zMaxMm,
+        rMinMm,
+        rMaxMm,
+        zArrMm: Array.isArray(zArrMm) && zArrMm.length === nz ? zArrMm : null,
+        rArrMm: Array.isArray(rArrMm) && rArrMm.length === nr ? rArrMm : null,
+        aspectRatio: ar,
+        hasPhysical: true,
+        source
+      };
+    }
+
+    // 1. Explicit physical coordinate arrays (z_m / r_m in metres, or z_mm / r_mm in mm)
+    if (Array.isArray(p.z_m) && p.z_m.length >= 2 && Array.isArray(p.r_m) && p.r_m.length >= 2) {
+      const zMm = p.z_m.map(v => Number(v) * 1e3);
+      const rMm = p.r_m.map(v => Number(v) * 1e3);
+      const dom = makeDomain(zMm[0], zMm[zMm.length - 1], rMm[0], rMm[rMm.length - 1], "coords", zMm, rMm);
+      if (dom) return dom;
+    }
+    if (Array.isArray(p.z_mm) && p.z_mm.length >= 2 && Array.isArray(p.r_mm) && p.r_mm.length >= 2) {
+      const zMm = p.z_mm.map(Number);
+      const rMm = p.r_mm.map(Number);
+      const dom = makeDomain(zMm[0], zMm[zMm.length - 1], rMm[0], rMm[rMm.length - 1], "coords", zMm, rMm);
+      if (dom) return dom;
+    }
+
+    // 2. Explicit domain extents in preview or params
+    const zMaxM = p.z_max_m != null ? Number(p.z_max_m) : (params.z_max_m != null ? Number(params.z_max_m) : null);
+    const rMaxM = p.r_max_m != null ? Number(p.r_max_m) : (params.r_max_m != null ? Number(params.r_max_m) : null);
+    if (zMaxM > 0 && rMaxM > 0) {
+      const zMinM = Number(p.z_min_m != null ? p.z_min_m : (params.z_min_m || 0));
+      const rMinM = Number(p.r_min_m != null ? p.r_min_m : (params.r_min_m || 0));
+      const dom = makeDomain(zMinM * 1e3, zMaxM * 1e3, rMinM * 1e3, rMaxM * 1e3, "extents");
+      if (dom) return dom;
+    }
+    const zMaxMmEx = p.z_max_mm != null ? Number(p.z_max_mm) : (params.z_max_mm != null ? Number(params.z_max_mm) : null);
+    const rMaxMmEx = p.r_max_mm != null ? Number(p.r_max_mm) : (params.r_max_mm != null ? Number(params.r_max_mm) : null);
+    if (zMaxMmEx > 0 && rMaxMmEx > 0) {
+      const zMinMm = Number(p.z_min_mm != null ? p.z_min_mm : (params.z_min_mm || 0));
+      const rMinMm = Number(p.r_min_mm != null ? p.r_min_mm : (params.r_min_mm || 0));
+      const dom = makeDomain(zMinMm, zMaxMmEx, rMinMm, rMaxMmEx, "extents");
+      if (dom) return dom;
+    }
+
+    // Generic L + plume_length vs plume_radius layout keys
+    const lM = params.L_m != null ? Number(params.L_m) : (params.z_exit_m != null ? Number(params.z_exit_m) : null);
+    if (lM != null && params.plume_length_m != null && params.plume_radius_m != null) {
+      const dom = makeDomain(0, (lM + Number(params.plume_length_m)) * 1e3, 0, Number(params.plume_radius_m) * 1e3, "layout");
+      if (dom) return dom;
+    }
+    const lMm = params.L_mm != null ? Number(params.L_mm) : (params.z_exit_mm != null ? Number(params.z_exit_mm) : null);
+    if (lMm != null && params.plume_length_mm != null && params.plume_radius_mm != null) {
+      const dom = makeDomain(0, lMm + Number(params.plume_length_mm), 0, Number(params.plume_radius_mm), "layout");
+      if (dom) return dom;
+    }
+    if (params.L != null && params.plume_length != null && params.plume_radius != null) {
+      const zTotal = Number(params.L) + Number(params.plume_length);
+      const rTotal = Number(params.plume_radius);
+      const scale = (zTotal < 2.0 && rTotal < 2.0) ? 1e3 : 1.0;
+      const dom = makeDomain(0, zTotal * scale, 0, rTotal * scale, "layout");
+      if (dom) return dom;
+    }
+
+    // 3. Problem-specific exact physical domain reconstruction from MDO params
+    const prob = String(
+      p.problem ||
+      (state.snapshot && (state.snapshot.problem || state.snapshot.problem_id || state.snapshot.campaign_id)) ||
+      ""
+    ).toLowerCase();
+
+    // CFT-HEMPT: z_exit = l1 + l2 + l3, plume_length = z_exit * (nz_plume / nz_ch), r_max = 48.0 mm
+    if (params.l_stage1_mm != null && params.l_stage2_mm != null && params.l_stage3_mm != null) {
+      const zExitMm = Number(params.l_stage1_mm) + Number(params.l_stage2_mm) + Number(params.l_stage3_mm);
+      const isQuick = p.fidelity === "quick" || (Array.isArray(p.orig_shape) && Number(p.orig_shape[1]) === 49);
+      const nzCh = params._study_nz_ch != null ? Number(params._study_nz_ch) : (isQuick ? 28 : 68);
+      const nzPlume = params._study_nz_plume != null ? Number(params._study_nz_plume) : (isQuick ? 20 : 60);
+      const zMaxMm = zExitMm * ((nzCh + nzPlume) / Math.max(1, nzCh));
+      const rMaxMm = params.plume_radius_mm != null ? Number(params.plume_radius_mm) : 48.0;
+      const dom = makeDomain(0, zMaxMm, 0, rMaxMm, "cft_hempt");
+      if (dom) return dom;
+    }
+
+    // GIT Ion Optics (NSTAR): z_max = 1.50 + t_screen + l_gap + t_accel + 5.00 mm, r_max = max(1.11, max(r_s, r_a) + 0.14) mm
+    if (params.r_screen_mm != null && params.r_accel_mm != null && params.l_gap_mm != null) {
+      const rMaxMm = Math.max(1.11, Math.max(Number(params.r_screen_mm), Number(params.r_accel_mm)) + 0.14);
+      const tScreenMm = params.t_screen_mm != null ? Number(params.t_screen_mm) : 0.38;
+      const tAccelMm = params.t_accel_mm != null ? Number(params.t_accel_mm) : 0.51;
+      const zMaxMm = 1.50 + tScreenMm + Number(params.l_gap_mm) + tAccelMm + 5.00;
+      const dom = makeDomain(0, zMaxMm, 0, rMaxMm, "git_optics");
+      if (dom) return dom;
+    }
+
+    // SPT-100 Annular Hall Thruster: z_max = channel_length + 25 mm, r_max = max(60, r_inner + width + 10) mm
+    if (params.inner_radius_mm != null && params.channel_width_mm != null && params.channel_length_mm != null) {
+      const rOutMm = Number(params.inner_radius_mm) + Number(params.channel_width_mm);
+      const rMaxMm = Math.max(60.0, rOutMm + 10.0);
+      const zMaxMm = Number(params.channel_length_mm) + 25.0;
+      const dom = makeDomain(0, zMaxMm, 0, rMaxMm, "spt100");
+      if (dom) return dom;
+    }
+
+    // Magnetic Nozzle: r_max = 80 mm, l_z = 160 mm
+    if (prob.includes("magnetic_nozzle") || (params.r_throat_mm != null && params.r_coil_mm != null)) {
+      const dom = makeDomain(0, 160.0, 0, 80.0, "magnetic_nozzle");
+      if (dom) return dom;
+    }
+
+    // 4. Fallback: grid ratio nz / nr (never stretched to 16:9)
+    return {
+      zMinMm: null,
+      zMaxMm: null,
+      rMinMm: null,
+      rMaxMm: null,
+      zArrMm: null,
+      rArrMm: null,
+      aspectRatio: fallbackAr,
+      hasPhysical: false,
+      source: "grid"
+    };
+  }
+
   function drawFieldCanvas(preview) {
     const grid = preview && preview[state.activeField];
     const canvas = $("fieldCanvas");
@@ -1698,7 +1849,9 @@ window.addEventListener("error", function(ev) {
 
     if (!Array.isArray(grid) || !grid.length || !Array.isArray(grid[0]) || !grid[0].length) {
       state.currentGrid = null;
+      state.currentFieldDomain = null;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      canvas.style.visibility = "hidden";
       ph.style.display = "flex";
       ph.textContent = `Channel ${state.activeField} not present in this preview.`;
       updateColorbar(null, null);
@@ -1707,6 +1860,13 @@ window.addEventListener("error", function(ev) {
 
     const nr = grid.length;
     const nz = grid[0].length;
+    const domain = resolveFieldDomain(preview, nr, nz);
+    const wrap = $("fieldCanvasWrap") || canvas.parentElement;
+    if (wrap) wrap.style.setProperty("--field-ar", domain.aspectRatio.toFixed(6));
+    canvas.style.setProperty("--field-ar", domain.aspectRatio.toFixed(6));
+    canvas.style.aspectRatio = domain.aspectRatio.toFixed(6);
+    canvas.style.visibility = "visible";
+
     const mask = Array.isArray(preview.plasma_mask) && preview.plasma_mask.length === nr ? preview.plasma_mask : null;
 
     let minV = Infinity, maxV = -Infinity;
@@ -1760,8 +1920,16 @@ window.addEventListener("error", function(ev) {
     ph.style.display = "none";
 
     state.currentGrid = grid;
+    state.currentFieldDomain = domain;
     state.currentMinMax = [minV, maxV];
-    $("fieldAxisInfo").textContent = `Grid ${nr}×${nz} (r × z) · z axial →, r radial ↑`;
+    if (domain.hasPhysical) {
+      const prec = domain.rMaxMm < 5 ? 2 : 1;
+      $("fieldAxisInfo").textContent =
+        `z: ${fmtNum(domain.zMinMm, prec)}–${fmtNum(domain.zMaxMm, prec)} mm · r: ${fmtNum(domain.rMinMm, prec)}–${fmtNum(domain.rMaxMm, prec)} mm · 1:1 (${fmtNum(domain.aspectRatio, 2)}:1) · ${nr}×${nz}`;
+    } else {
+      $("fieldAxisInfo").textContent =
+        `Grid ${nr}×${nz} (r × z) · aspect ${fmtNum(domain.aspectRatio, 2)}:1 · z axial →, r radial ↑`;
+    }
     $("fieldHoverReadout").textContent = "Hover canvas for (r, z) value";
     updateColorbar(minV, maxV);
   }
@@ -2080,14 +2248,29 @@ window.addEventListener("error", function(ev) {
     const grid = state.currentGrid;
     if (!grid || !grid.length) return;
     const rect = $("fieldCanvas").getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const nr = grid.length, nz = grid[0].length;
-    const fx = Math.max(0, Math.min(0.9999, (ev.clientX - rect.left) / Math.max(1, rect.width)));
-    const fy = Math.max(0, Math.min(0.9999, (ev.clientY - rect.top) / Math.max(1, rect.height)));
+    const fx = Math.max(0, Math.min(0.9999, (ev.clientX - rect.left) / rect.width));
+    const fy = Math.max(0, Math.min(0.9999, (ev.clientY - rect.top) / rect.height));
     const zi = Math.floor(fx * nz);
     const ri = nr - 1 - Math.floor(fy * nr);
     const val = grid[ri] && grid[ri][zi];
     const meta = FIELD_META[state.activeField] || { units: "" };
-    $("fieldHoverReadout").textContent = `r[${ri}], z[${zi}] = ${fmtNum(val)} ${meta.units}`;
+    const dom = state.currentFieldDomain;
+    if (dom && dom.hasPhysical) {
+      const zMm = dom.zArrMm ? dom.zArrMm[zi] : (dom.zMinMm + fx * (dom.zMaxMm - dom.zMinMm));
+      const rMm = dom.rArrMm ? dom.rArrMm[ri] : (dom.rMinMm + (1.0 - fy) * (dom.rMaxMm - dom.rMinMm));
+      const prec = dom.rMaxMm < 5 ? 2 : 1;
+      $("fieldHoverReadout").textContent =
+        `r=${fmtNum(rMm, prec)} mm, z=${fmtNum(zMm, prec)} mm · ${fmtNum(val)} ${meta.units}`;
+    } else {
+      $("fieldHoverReadout").textContent = `r[${ri}], z[${zi}] = ${fmtNum(val)} ${meta.units}`;
+    }
+  });
+  $("fieldCanvas").addEventListener("mouseleave", () => {
+    if (state.currentGrid) {
+      $("fieldHoverReadout").textContent = "Hover canvas for (r, z) value";
+    }
   });
 
   // Boot

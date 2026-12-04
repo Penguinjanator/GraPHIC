@@ -22,6 +22,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -84,48 +85,60 @@ def render_movie(npz_path: Path, out_dir: Path, *, fps: int = 16, dpi: int = 130
     frames_dir.mkdir(parents=True, exist_ok=True)
 
     plt.style.use("dark_background")
-    fig = plt.figure(figsize=(14.0, 8.2), facecolor="#000000")
-    gs = GridSpec(4, 1, height_ratios=[1.15, 1.15, 1.15, 0.85], hspace=0.30, left=0.06, right=0.91, top=0.91, bottom=0.07)
-    ax_phi = fig.add_subplot(gs[0])
-    ax_ne = fig.add_subplot(gs[1])
-    ax_viz = fig.add_subplot(gs[2])
-    ax_osc = fig.add_subplot(gs[3])
+    # 16:9 HD cinema canvas with 3 side-by-side 1:1 physical-scale (z, r) cross-sections
+    # above a full-width live oscilloscope strip — ZERO aspect-ratio distortion.
+    fig = plt.figure(figsize=(16.0, 8.8), facecolor="#000000")
+    gs = GridSpec(
+        2, 3,
+        height_ratios=[2.15, 0.72],
+        wspace=0.14,
+        hspace=0.34,
+        left=0.048,
+        right=0.952,
+        top=0.895,
+        bottom=0.068,
+    )
+    ax_phi = fig.add_subplot(gs[0, 0])
+    ax_ne = fig.add_subplot(gs[0, 1])
+    ax_viz = fig.add_subplot(gs[0, 2])
+    ax_osc = fig.add_subplot(gs[1, :])
 
     extent = [float(z_mm[0]), float(z_mm[-1]), float(r_full[0]), float(r_full[-1])]
     r_lim = min(34.0, float(r_mm[-1]))
 
-    # Initialize image artists once for ultra-fast frame updates
-    im_phi = ax_phi.imshow(_mirror_rz(phi_all[0]), origin="lower", extent=extent, aspect="auto", cmap="inferno", vmin=phi_vmin, vmax=phi_vmax, interpolation="bilinear")
-    im_ne = ax_ne.imshow(_mirror_rz(ne_all[0]), origin="lower", extent=extent, aspect="auto", cmap="turbo", vmin=ne_vmin, vmax=ne_vmax, interpolation="bilinear")
-    im_viz = ax_viz.imshow(_mirror_rz(viz_all[0]), origin="lower", extent=extent, aspect="auto", cmap="viridis", vmin=0.0, vmax=viz_vmax, interpolation="bilinear")
+    # Strict 1:1 physical mm-per-mm aspect ratio (aspect="equal") on EVERY spatial panel
+    im_phi = ax_phi.imshow(_mirror_rz(phi_all[0]), origin="lower", extent=extent, aspect="equal", cmap="inferno", vmin=phi_vmin, vmax=phi_vmax, interpolation="bilinear")
+    im_ne = ax_ne.imshow(_mirror_rz(ne_all[0]), origin="lower", extent=extent, aspect="equal", cmap="turbo", vmin=ne_vmin, vmax=ne_vmax, interpolation="bilinear")
+    im_viz = ax_viz.imshow(_mirror_rz(viz_all[0]), origin="lower", extent=extent, aspect="equal", cmap="viridis", vmin=0.0, vmax=viz_vmax, interpolation="bilinear")
 
     panel_specs = [
-        (ax_phi, im_phi, r"$\phi$ [V]", r"(a) Potential $\phi(r,z,t)$"),
-        (ax_ne, im_ne, r"$\log_{10} n_e$ [$\mathrm{m}^{-3}$]", r"(b) Electron Density $\log_{10} n_e(r,z,t)$"),
-        (ax_viz, im_viz, r"$v_{i,z}$ [km/s]", r"(c) Axial Ion Exhaust $v_{i,z}(r,z,t)$"),
+        (ax_phi, im_phi, r"Potential $\phi$ [V]", r"(a) Potential $\phi(r,z,t)$", True),
+        (ax_ne, im_ne, r"$\log_{10} n_e$ [$\mathrm{m}^{-3}$]", r"(b) Electron Density $\log_{10} n_e(r,z,t)$", False),
+        (ax_viz, im_viz, r"Axial Ion Exhaust $v_{i,z}$ [km/s]", r"(c) Axial Ion Exhaust $v_{i,z}(r,z,t)$", False),
     ]
-    for ax, im, cb_lbl, panel_lbl in panel_specs:
+    for ax, im, cb_lbl, panel_lbl, show_ylabel in panel_specs:
         ax.set_facecolor("#000000")
+        ax.set_xlim(float(z_mm[0]), float(z_mm[-1]))
         ax.set_ylim(-r_lim, r_lim)
-        ax.set_ylabel("r [mm]", fontsize=9, color="#cbd5e1")
+        ax.set_aspect("equal", adjustable="box")
+        ax.set_title(panel_lbl, fontsize=10.0, fontweight="bold", color="#f8fafc", pad=7)
+        ax.set_xlabel("Axial z [mm]", fontsize=8.8, color="#cbd5e1")
+        if show_ylabel:
+            ax.set_ylabel("Radial r [mm] (1:1 scale)", fontsize=8.8, color="#cbd5e1")
+        else:
+            ax.set_yticklabels([])
         if psi_levels is not None:
-            ax.contour(Z_g, R_g, psi_full, levels=psi_levels, colors="white", linewidths=0.45, alpha=0.45)
-        ax.contour(Z_g, R_g, diel_full, levels=[0.5], colors="#94a3b8", linewidths=0.9, alpha=0.85)
-        ax.plot(wall_z, wall_r, color="#f8fafc", lw=1.4)
-        ax.plot(wall_z, -wall_r, color="#f8fafc", lw=1.4)
-        ax.axvline(z_exit_mm, color="#38bdf8", ls="--", lw=0.8, alpha=0.65)
-        ax.text(
-            0.012, 0.90, panel_lbl, transform=ax.transAxes,
-            fontsize=8.8, fontweight="bold", color="#f8fafc", va="top", ha="left",
-            bbox=dict(boxstyle="round,pad=0.22", facecolor="#000000", edgecolor="#334155", alpha=0.72),
-        )
-        cb = fig.colorbar(im, ax=ax, pad=0.015, fraction=0.024)
-        cb.set_label(cb_lbl, fontsize=8.5, color="#e2e8f0")
+            ax.contour(Z_g, R_g, psi_full, levels=psi_levels, colors="white", linewidths=0.50, alpha=0.45)
+        ax.contour(Z_g, R_g, diel_full, levels=[0.5], colors="#94a3b8", linewidths=0.95, alpha=0.88)
+        ax.plot(wall_z, wall_r, color="#f8fafc", lw=1.45)
+        ax.plot(wall_z, -wall_r, color="#f8fafc", lw=1.45)
+        ax.axvline(z_exit_mm, color="#38bdf8", ls="--", lw=0.85, alpha=0.70)
+        ax.tick_params(labelsize=8.0, colors="#cbd5e1")
+        divider = make_axes_locatable(ax)
+        cax = divider.append_axes("bottom", size="4.2%", pad=0.42)
+        cb = fig.colorbar(im, cax=cax, orientation="horizontal")
+        cb.set_label(cb_lbl, fontsize=8.3, color="#e2e8f0", labelpad=2)
         cb.ax.tick_params(labelsize=7.5, colors="#cbd5e1")
-        ax.tick_params(labelsize=8, colors="#cbd5e1")
-    ax_phi.set_xticklabels([])
-    ax_ne.set_xticklabels([])
-    ax_viz.set_xlabel("Axial coordinate z [mm]", fontsize=9, color="#cbd5e1")
 
     # Oscilloscope panel
     ax_osc.set_facecolor("#06080d")
@@ -146,8 +159,8 @@ def render_movie(npz_path: Path, out_dir: Path, *, fps: int = 16, dpi: int = 130
     ax_osc2.set_ylabel("Beam Current [mA]", fontsize=9, color="#38bdf8")
     ax_osc2.tick_params(labelsize=8, colors="#38bdf8")
 
-    title_txt = fig.suptitle("", fontsize=12.5, fontweight="bold", color="#ffffff", y=0.975)
-    sub_txt = fig.text(0.5, 0.935, "", ha="center", va="center", fontsize=9.5, family="monospace", color="#93c5fd")
+    title_txt = fig.suptitle("", fontsize=12.8, fontweight="bold", color="#ffffff", y=0.972)
+    sub_txt = fig.text(0.5, 0.930, "", ha="center", va="center", fontsize=9.6, family="monospace", color="#93c5fd")
 
     print(f"[render] Rendering {n_frames} HD frames for {design_id}...", flush=True)
     for fi in range(n_frames):
