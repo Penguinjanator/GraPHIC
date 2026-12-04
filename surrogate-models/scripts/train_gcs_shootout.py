@@ -441,8 +441,7 @@ def _train_with_full_telemetry(
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=use_cuda):
                 out = model(batch, mode="full_field")
-                loss_dict = criterion(out, batch)
-                loss = loss_dict["total"]
+                loss, loss_dict = criterion(out, batch)
             loss.backward()
             gn = float(torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=2.0))
             grad_norms.append(gn)
@@ -450,7 +449,7 @@ def _train_with_full_telemetry(
             loss_sum += float(loss.detach())
             for k, v in loss_dict.items():
                 if k != "total":
-                    comp_sums[k] = comp_sums.get(k, 0.0) + float(v.detach())
+                    comp_sums[k] = comp_sums.get(k, 0.0) + float(v)
             n_batches += 1
 
         scheduler.step()
