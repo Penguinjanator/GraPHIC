@@ -30,7 +30,7 @@ class EvaluationResult:
     diagnostics: dict[str, Any] = field(default_factory=dict)
 
     def to_ledger_record(self, episode_file: str | None = None) -> dict[str, Any]:
-        return {
+        rec: dict[str, Any] = {
             "design_id": self.design_id,
             "problem": self.problem,
             "fidelity": self.fidelity,
@@ -45,3 +45,6 @@ class EvaluationResult:
             "constraints": {k: float(v) for k, v in self.constraints.items()},
             "episode_file": episode_file,
         }
+        if self.diagnostics:
+            rec["diagnostics"] = self.diagnostics
+        return rec

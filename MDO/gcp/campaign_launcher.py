@@ -15,6 +15,7 @@ and Windows ``gcloud.cmd`` safety conventions of ``modern/scripts/gcp_fanout.py`
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import os
 import re
@@ -79,28 +80,28 @@ GPU_SPECS: dict[str, dict[str, Any]] = {
         "acceleratorType": "NVIDIA_H100_80GB",
         "acceleratorCount": 1,
         "spot_rate_usd_hr": 8.18,
-        "regions": ("us-central1", "europe-west4"),
+        "regions": ("us-central1", "europe-west4", "us-east4", "us-west1"),
     },
     "h100x2": {
         "machineType": "a3-highgpu-2g",
         "acceleratorType": "NVIDIA_H100_80GB",
         "acceleratorCount": 2,
         "spot_rate_usd_hr": 16.36,
-        "regions": ("us-central1", "europe-west4"),
+        "regions": ("us-central1", "europe-west4", "us-east4", "us-west1"),
     },
     "h100x4": {
         "machineType": "a3-highgpu-4g",
         "acceleratorType": "NVIDIA_H100_80GB",
         "acceleratorCount": 4,
         "spot_rate_usd_hr": 32.72,
-        "regions": ("us-central1", "europe-west4"),
+        "regions": ("us-central1", "europe-west4", "us-east4", "us-west1"),
     },
     "h100x8": {
         "machineType": "a3-highgpu-8g",
         "acceleratorType": "NVIDIA_H100_80GB",
         "acceleratorCount": 8,
         "spot_rate_usd_hr": 65.44,
-        "regions": ("us-central1", "europe-west4"),
+        "regions": ("us-central1", "europe-west4", "us-east4", "us-west1"),
     },
     "h100mega8": {
         "machineType": "a3-megagpu-8g",
@@ -339,6 +340,17 @@ def _build_mdo_shard_cmd(
     return ["bash", "-lc"], [bash_script]
 
 
+def _image_uri_for_region(region: str) -> str:
+    """Resolve the nearest Artifact Registry mirror for a Vertex AI region."""
+    if region.startswith("europe-"):
+        ar_loc = "europe-west4"
+    elif region.startswith("asia-"):
+        ar_loc = "asia-southeast1"
+    else:
+        ar_loc = "us-central1"
+    return f"{ar_loc}-docker.pkg.dev/{GCP_PROJECT}/gu/gu-base@{IMAGE_DIGEST}"
+
+
 def _sanitize_display_part(text: str) -> str:
     cleaned = re.sub(r"[^a-zA-Z0-9-]+", "-", text.replace("_", "-")).strip("-")
     return cleaned.lower() or "campaign"
@@ -362,9 +374,17 @@ def submit_campaign(args: argparse.Namespace) -> dict[str, Any]:
     if gpu_key not in GPU_SPECS:
         raise SystemExit(f"Unknown GPU {gpu_key!r}. Supported: {tuple(GPU_SPECS.keys())}")
     gpu_info = GPU_SPECS[gpu_key]
-    region = str(args.region)
-    if region not in gpu_info["regions"]:
-        raise SystemExit(f"GPU '{gpu_key}' is available in {gpu_info['regions']}, not '{region}'")
+    raw_regions = getattr(args, "regions", None)
+    if raw_regions:
+        regions = [r.strip() for r in str(raw_regions).split(",") if r.strip()]
+    else:
+        regions = [str(args.region)]
+    if not regions:
+        raise SystemExit("At least one GCP region must be specified")
+    for reg in regions:
+        if reg not in gpu_info["regions"]:
+            raise SystemExit(f"GPU '{gpu_key}' is available in {gpu_info['regions']}, not '{reg}'")
+    region = regions[0]
 
     requested_shards = int(args.shards)
     if requested_shards < 1:
@@ -375,7 +395,6 @@ def submit_campaign(args: argparse.Namespace) -> dict[str, Any]:
         raise SystemExit(f"--timeout-s must be >= 60, got {timeout_s}")
 
     dry_run = bool(getattr(args, "dry_run", False))
-    image_uri = f"{region}-docker.pkg.dev/{GCP_PROJECT}/gu/gu-base@{IMAGE_DIGEST}"
     campaign_gcs_dir = f"gs://{GCS_BUCKET}/mdo/{campaign_id}"
     plan_gcs_uri = f"{campaign_gcs_dir}/plan.json"
 
@@ -387,87 +406,130 @@ def submit_campaign(args: argparse.Namespace) -> dict[str, Any]:
 
     max_est_usd = actual_shards * float(gpu_info["spot_rate_usd_hr"]) * (timeout_s / 3600.0)
     mode_tag = "[dry-run]" if dry_run else "[submit]"
+    reg_label = ",".join(regions)
     print(
         f"{mode_tag} MDO campaign={campaign_id} problem={problem} fidelity={fidelity} | "
-        f"{len(designs)} designs across {actual_shards} parallel {gpu_key.upper()} SPOT shard(s) ({region}) | "
+        f"{len(designs)} designs across {actual_shards} parallel {gpu_key.upper()} SPOT shard(s) ({reg_label}) | "
         f"timeout={timeout_s}s | worst-case Spot cap=${max_est_usd:.2f} USD",
         flush=True,
     )
 
     stamp = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
     safe_cid = _sanitize_display_part(campaign_id)[:28]
+
+    def _submit_one(shard_idx: int, tmpdir_str: str) -> dict[str, Any]:
+        shard_id = f"shard_{shard_idx:02d}"
+        shard_region = regions[shard_idx % len(regions)]
+        shard_image_uri = _image_uri_for_region(shard_region)
+        assigned_ids = [
+            str(d["design_id"])
+            for idx, d in enumerate(designs)
+            if idx % actual_shards == shard_idx
+        ]
+        cmd, cmd_args = _build_mdo_shard_cmd(
+            bundle_name=bundle_name,
+            campaign_id=campaign_id,
+            shard_index=shard_idx,
+            num_shards=actual_shards,
+            device="cuda",
+        )
+        spec = _build_vertex_job_spec(
+            gpu_info=gpu_info,
+            image_uri=shard_image_uri,
+            cmd=cmd,
+            cmd_args=cmd_args,
+            timeout_s=timeout_s,
+        )
+        display_name = f"opencft-mdo-{safe_cid}-s{shard_idx:03d}-{stamp}"[:63] if actual_shards >= 100 else f"opencft-mdo-{safe_cid}-s{shard_idx:02d}-{stamp}"[:63]
+        status_gcs_uri = f"{campaign_gcs_dir}/status/{shard_id}.json"
+
+        if dry_run:
+            job_name = f"dryrun/{shard_region}/{display_name}"
+            print(
+                f"  [dry-run] {shard_id} ({len(assigned_ids)} designs, {shard_region}) -> {display_name}",
+                flush=True,
+            )
+        else:
+            spec_path = Path(tmpdir_str) / f"{shard_id}.spec.json"
+            spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
+            last_exc: Exception | None = None
+            job_name = ""
+            for attempt in range(3):
+                try:
+                    job_name = _run_gcloud(
+                        [
+                            "ai", "custom-jobs", "create",
+                            f"--project={GCP_PROJECT}",
+                            f"--region={shard_region}",
+                            f"--display-name={display_name}",
+                            f"--labels={VERTEX_LABELS}",
+                            f"--config={spec_path}",
+                            "--format=value(name)",
+                        ],
+                        timeout_s=180,
+                    )
+                    last_exc = None
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt < 2:
+                        time.sleep(2.0 * (attempt + 1))
+            if last_exc is not None:
+                print(
+                    f"  [ERROR] {shard_id} ({shard_region}) submit failed: {last_exc}",
+                    flush=True,
+                )
+                return {
+                    "id": shard_id,
+                    "shard_index": shard_idx,
+                    "num_shards": actual_shards,
+                    "assigned_count": len(assigned_ids),
+                    "assigned_ids": assigned_ids,
+                    "display_name": display_name,
+                    "job_name": "",
+                    "region": shard_region,
+                    "gpu": gpu_key,
+                    "spot_rate_usd_hr": gpu_info["spot_rate_usd_hr"],
+                    "labels": dict(VERTEX_LABELS_DICT),
+                    "gcs_dir": campaign_gcs_dir,
+                    "status_gcs_uri": status_gcs_uri,
+                    "submitted_at": round(time.time(), 3),
+                    "submit_error": str(last_exc),
+                }
+            print(
+                f"  [launched] {shard_id} ({len(assigned_ids)} designs, {shard_region}) -> {job_name}",
+                flush=True,
+            )
+
+        job_entry: dict[str, Any] = {
+            "id": shard_id,
+            "shard_index": shard_idx,
+            "num_shards": actual_shards,
+            "assigned_count": len(assigned_ids),
+            "assigned_ids": assigned_ids,
+            "display_name": display_name,
+            "job_name": job_name,
+            "region": shard_region,
+            "gpu": gpu_key,
+            "spot_rate_usd_hr": gpu_info["spot_rate_usd_hr"],
+            "labels": dict(VERTEX_LABELS_DICT),
+            "gcs_dir": campaign_gcs_dir,
+            "status_gcs_uri": status_gcs_uri,
+            "submitted_at": round(time.time(), 3),
+        }
+        if dry_run:
+            job_entry["spec"] = spec
+        return job_entry
+
     jobs: list[dict[str, Any]] = []
-
     with tempfile.TemporaryDirectory() as tmpdir:
-        for shard_idx in range(actual_shards):
-            shard_id = f"shard_{shard_idx:02d}"
-            assigned_ids = [
-                str(d["design_id"])
-                for idx, d in enumerate(designs)
-                if idx % actual_shards == shard_idx
-            ]
-            cmd, cmd_args = _build_mdo_shard_cmd(
-                bundle_name=bundle_name,
-                campaign_id=campaign_id,
-                shard_index=shard_idx,
-                num_shards=actual_shards,
-                device="cuda",
-            )
-            spec = _build_vertex_job_spec(
-                gpu_info=gpu_info,
-                image_uri=image_uri,
-                cmd=cmd,
-                cmd_args=cmd_args,
-                timeout_s=timeout_s,
-            )
-            display_name = f"opencft-mdo-{safe_cid}-s{shard_idx:02d}-{stamp}"[:63]
-            status_gcs_uri = f"{campaign_gcs_dir}/status/{shard_id}.json"
-
-            if dry_run:
-                job_name = f"dryrun/{region}/{display_name}"
-                print(
-                    f"  [dry-run] {shard_id} ({len(assigned_ids)} designs) -> {display_name}",
-                    flush=True,
-                )
-            else:
-                spec_path = Path(tmpdir) / f"{shard_id}.spec.json"
-                spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
-                job_name = _run_gcloud(
-                    [
-                        "ai", "custom-jobs", "create",
-                        f"--project={GCP_PROJECT}",
-                        f"--region={region}",
-                        f"--display-name={display_name}",
-                        f"--labels={VERTEX_LABELS}",
-                        f"--config={spec_path}",
-                        "--format=value(name)",
-                    ],
-                    timeout_s=180,
-                )
-                print(
-                    f"  [launched] {shard_id} ({len(assigned_ids)} designs) -> {job_name}",
-                    flush=True,
-                )
-
-            job_entry: dict[str, Any] = {
-                "id": shard_id,
-                "shard_index": shard_idx,
-                "num_shards": actual_shards,
-                "assigned_count": len(assigned_ids),
-                "assigned_ids": assigned_ids,
-                "display_name": display_name,
-                "job_name": job_name,
-                "region": region,
-                "gpu": gpu_key,
-                "spot_rate_usd_hr": gpu_info["spot_rate_usd_hr"],
-                "labels": dict(VERTEX_LABELS_DICT),
-                "gcs_dir": campaign_gcs_dir,
-                "status_gcs_uri": status_gcs_uri,
-                "submitted_at": round(time.time(), 3),
-            }
-            if dry_run:
-                job_entry["spec"] = spec
-            jobs.append(job_entry)
+        if dry_run or actual_shards <= 4:
+            jobs = [_submit_one(i, tmpdir) for i in range(actual_shards)]
+        else:
+            max_workers = min(16, actual_shards)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                futs = [pool.submit(_submit_one, i, tmpdir) for i in range(actual_shards)]
+                jobs = [f.result() for f in futs]
 
     manifest: dict[str, Any] = {
         "mode": "mdo",
@@ -480,6 +542,7 @@ def submit_campaign(args: argparse.Namespace) -> dict[str, Any]:
         "project": GCP_PROJECT,
         "bucket": GCS_BUCKET,
         "region": region,
+        "regions": regions,
         "gpu": gpu_key,
         "timeout_s": timeout_s,
         "max_est_usd": round(max_est_usd, 4),
@@ -500,6 +563,14 @@ def submit_campaign(args: argparse.Namespace) -> dict[str, Any]:
     )
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    if not dry_run:
+        try:
+            _run_gcloud(
+                ["storage", "cp", str(manifest_path), f"{campaign_gcs_dir}/manifest.json", f"--project={GCP_PROJECT}"],
+                timeout_s=120,
+            )
+        except Exception as exc:
+            print(f"  [warn] manifest GCS upload skipped: {exc}", flush=True)
     print(f"\n[manifest] Wrote {manifest_path}", flush=True)
     return manifest
 
@@ -672,6 +743,148 @@ def fetch_campaign(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def resume_campaign(args: argparse.Namespace) -> dict[str, Any]:
+    """Resubmit incomplete/preempted shards from an existing campaign manifest."""
+    manifest_path = Path(args.manifest)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    campaign_id = str(manifest["campaign_id"])
+    campaign_gcs_dir = str(manifest["campaign_gcs_dir"])
+    num_shards = int(manifest["num_shards"])
+    gpu_key = str(getattr(args, "gpu", None) or manifest["gpu"])
+    gpu_info = GPU_SPECS[gpu_key]
+    timeout_s = int(getattr(args, "timeout_s", None) or manifest.get("timeout_s", 7200))
+    bundle_uri = str(manifest["bundle_uri"])
+    bundle_name = bundle_uri.rsplit("/", 1)[-1]
+    if getattr(args, "repack", False):
+        bundle_uri, bundle_name = package_and_upload_code(dry_run=False)
+        manifest["bundle_uri"] = bundle_uri
+
+    # Discover already completed design IDs on GCS
+    done_ids: set[str] = set()
+    try:
+        ls_raw = _run_gcloud(
+            ["storage", "ls", f"{campaign_gcs_dir}/results/*.json", f"--project={GCP_PROJECT}"],
+            timeout_s=120,
+        )
+        for ln in ls_raw.splitlines():
+            ln = ln.strip()
+            if ln.endswith(".json"):
+                done_ids.add(Path(ln).stem)
+    except Exception:
+        pass
+
+    explicit_shards: set[int] | None = None
+    if getattr(args, "shards", None):
+        explicit_shards = {int(x.strip()) for x in str(args.shards).split(",") if x.strip()}
+
+    override_region = getattr(args, "region", None)
+    stamp = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
+    safe_cid = _sanitize_display_part(campaign_id)[:24]
+    restarted: list[int] = []
+
+    to_resume: list[dict[str, Any]] = []
+    for job in manifest.get("jobs", []):
+        sidx = int(job["shard_index"])
+        if explicit_shards is not None and sidx not in explicit_shards:
+            continue
+        assigned = [str(d) for d in job.get("assigned_ids", [])]
+        remaining = [d for d in assigned if d not in done_ids]
+        if not remaining:
+            continue
+        vstate = "NONE"
+        if job.get("job_name"):
+            try:
+                raw = _run_gcloud(
+                    [
+                        "ai", "custom-jobs", "describe", job["job_name"],
+                        f"--project={GCP_PROJECT}", f"--region={job['region']}",
+                        "--format=value(state)",
+                    ],
+                    timeout_s=60,
+                )
+                vstate = raw.strip()
+            except Exception:
+                vstate = "UNKNOWN"
+        if explicit_shards is None and vstate in ("JOB_STATE_QUEUED", "JOB_STATE_PENDING", "JOB_STATE_RUNNING"):
+            continue
+        to_resume.append((job, len(remaining), vstate))
+
+    print(
+        f"[resume] campaign={campaign_id} done={len(done_ids)}/{manifest.get('total_designs', 0)} | "
+        f"resubmitting {len(to_resume)} incomplete shard(s)",
+        flush=True,
+    )
+
+    def _resubmit_one(item: tuple[dict[str, Any], int, str], tmpdir_str: str) -> None:
+        job, rem_cnt, prev_state = item
+        sidx = int(job["shard_index"])
+        shard_id = str(job["id"])
+        shard_region = str(override_region or job["region"])
+        shard_image_uri = _image_uri_for_region(shard_region)
+        cmd, cmd_args = _build_mdo_shard_cmd(
+            bundle_name=bundle_name,
+            campaign_id=campaign_id,
+            shard_index=sidx,
+            num_shards=num_shards,
+            device="cuda",
+        )
+        spec = _build_vertex_job_spec(
+            gpu_info=gpu_info,
+            image_uri=shard_image_uri,
+            cmd=cmd,
+            cmd_args=cmd_args,
+            timeout_s=timeout_s,
+        )
+        display_name = f"opencft-mdo-{safe_cid}-r{sidx:03d}-{stamp}"[:63]
+        spec_path = Path(tmpdir_str) / f"{shard_id}.resume.spec.json"
+        spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
+        job_name = _run_gcloud(
+            [
+                "ai", "custom-jobs", "create",
+                f"--project={GCP_PROJECT}",
+                f"--region={shard_region}",
+                f"--display-name={display_name}",
+                f"--labels={VERTEX_LABELS}",
+                f"--config={spec_path}",
+                "--format=value(name)",
+            ],
+            timeout_s=180,
+        )
+        job.setdefault("previous_jobs", []).append(
+            {"job_name": job.get("job_name", ""), "region": job.get("region", ""), "state": prev_state}
+        )
+        job["job_name"] = job_name
+        job["region"] = shard_region
+        job["gpu"] = gpu_key
+        job["spot_rate_usd_hr"] = gpu_info["spot_rate_usd_hr"]
+        job["display_name"] = display_name
+        job["submitted_at"] = round(time.time(), 3)
+        job.pop("submit_error", None)
+        restarted.append(sidx)
+        print(
+            f"  [resumed] {shard_id} ({rem_cnt} remaining, prev={prev_state}, {shard_region}) -> {job_name}",
+            flush=True,
+        )
+
+    if to_resume:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, len(to_resume))) as pool:
+                futs = [pool.submit(_resubmit_one, item, tmpdir) for item in to_resume]
+                for f in futs:
+                    f.result()
+
+        manifest["updated_at"] = round(time.time(), 3)
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        try:
+            _run_gcloud(
+                ["storage", "cp", str(manifest_path), f"{campaign_gcs_dir}/manifest.json", f"--project={GCP_PROJECT}"],
+                timeout_s=120,
+            )
+        except Exception as exc:
+            print(f"  [warn] manifest GCS upload skipped: {exc}", flush=True)
+    return {"campaign_id": campaign_id, "done_count": len(done_ids), "restarted_shards": sorted(restarted)}
+
+
 def cancel_campaign(args: argparse.Namespace) -> None:
     """Cancel all Vertex AI CustomJobs listed in a campaign manifest."""
     manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
@@ -701,6 +914,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_sub.add_argument("--gpu", choices=tuple(GPU_SPECS.keys()), default="a100", help="Vertex AI GPU spec")
     p_sub.add_argument("--shards", type=int, default=8, help="Number of parallel Spot GPU shards")
     p_sub.add_argument("--region", default="us-central1", help="GCP region")
+    p_sub.add_argument(
+        "--regions",
+        default=None,
+        help="Optional comma-separated GCP regions for multi-region shard fan-out (e.g. us-central1,europe-west4)",
+    )
     p_sub.add_argument("--timeout-s", type=int, default=7200, help="Per-shard hard timeout in seconds")
     p_sub.add_argument("--dry-run", action="store_true", help="Build full job specs offline without invoking gcloud")
     p_sub.add_argument("--manifest", default=None, help="Output manifest JSON path")
@@ -711,6 +929,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_ft = sub.add_parser("fetch", help="Download campaign results/episodes/previews and build ledger + manifest")
     p_ft.add_argument("--manifest", required=True, help="Path to campaign GCP manifest JSON")
     p_ft.add_argument("--out-dir", required=True, help="Local output directory")
+
+    p_rs = sub.add_parser("resume", help="Resubmit incomplete or preempted shards from an existing manifest")
+    p_rs.add_argument("--manifest", required=True, help="Path to campaign GCP manifest JSON")
+    p_rs.add_argument("--shards", default=None, help="Optional comma-separated shard indices to resume")
+    p_rs.add_argument("--region", default=None, help="Optional override GCP region for resumed shards")
+    p_rs.add_argument("--gpu", choices=tuple(GPU_SPECS.keys()), default=None, help="Optional override GPU spec")
+    p_rs.add_argument("--timeout-s", type=int, default=None, help="Optional override per-shard timeout")
+    p_rs.add_argument("--repack", action="store_true", help="Repack and upload fresh code bundle before resuming")
 
     p_cn = sub.add_parser("cancel", help="Cancel all Vertex AI jobs in a campaign manifest")
     p_cn.add_argument("--manifest", required=True, help="Path to campaign GCP manifest JSON")
@@ -727,6 +953,8 @@ def main(argv: list[str] | None = None) -> None:
         check_status(args)
     elif args.cmd == "fetch":
         fetch_campaign(args)
+    elif args.cmd == "resume":
+        resume_campaign(args)
     elif args.cmd == "cancel":
         cancel_campaign(args)
 

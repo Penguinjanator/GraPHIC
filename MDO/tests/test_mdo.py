@@ -131,7 +131,7 @@ def test_nsga2_and_active_learning_wave() -> None:
 
 def test_problem_registry_spaces() -> None:
     probs = available_problems()
-    assert set(probs) == {"git_optics", "magnetic_nozzle", "spt100"}
+    assert set(probs) == {"cft_hempt", "cft_hempt_27d", "git_optics", "magnetic_nozzle", "spt100"}
     for name in probs:
         prob = get_problem(name)
         assert prob.space.dim >= 6
@@ -139,6 +139,93 @@ def test_problem_registry_spaces() -> None:
         # Ensure nominal design encodes & decodes cleanly
         u = prob.space.encode_dict(prob.nominal)
         assert u.shape == (prob.space.dim,)
+
+
+def test_cft_hempt_27d_beveled_tilted_and_length_adaptive() -> None:
+    from problems.cft_hempt import build_cft_hempt_magnetic_field, resolve_cft_hempt_layout
+
+    prob = get_problem("cft_hempt_27d")
+    assert prob.space.dim == 27
+    samples = prob.space.sample_designs(64, method="sobol", include_nominal=prob.nominal, seed=27)
+    for params in samples:
+        l_tot = float(params["l_stage1_mm"]) + float(params["l_stage2_mm"]) + float(params["l_stage3_mm"])
+        assert 24.0 <= l_tot <= 66.0 + 1.0e-9
+        lay = resolve_cft_hempt_layout(params)
+        assert len(lay.magnet_rings) in (3, 4)
+        for seg in lay.magnet_rings[:3]:
+            assert seg["r_out_a_m"] >= seg["r_in_a_m"] + 3.0e-3 - 1.0e-9
+            assert seg["r_out_b_m"] >= seg["r_in_b_m"] + 3.0e-3 - 1.0e-9
+            assert abs(seg["tilt_deg"]) <= 45.0 + 1.0e-9
+            assert seg["r_out_m"] < lay.housing_outer_radius_m
+        if len(lay.magnet_rings) == 4:
+            assert abs(lay.magnet_rings[3]["tilt_deg"]) <= 90.0 + 1.0e-9
+            assert lay.magnet_rings[3]["r_out_m"] < lay.housing_outer_radius_m
+        # Cathode must remain strictly outside housing & exhaust beam
+        assert lay.cathode_r_inner_m > lay.housing_outer_radius_m
+        assert lay.cathode_r_outer_m < lay.plume_radius_m
+        assert lay.cathode_z_start_m > lay.z_exit_m
+
+    # Verify exact Stokes flux conservation (div B = 0 to machine precision) on extreme beveled + Halbach-tilted frustums
+    extreme = dict(prob.nominal)
+    extreme.update(
+        {
+            "r_anode_mm": 6.0,
+            "r_c1_mm": 13.5,
+            "r_c2_mm": 7.5,
+            "r_exit_mm": 16.5,
+            "l_stage1_mm": 20.0,
+            "l_stage2_mm": 20.0,
+            "l_stage3_mm": 20.0,
+            "m1_dr_in_a_mm": 0.5,
+            "m1_dr_in_b_mm": 6.5,
+            "m2_dr_in_a_mm": 5.0,
+            "m2_dr_in_b_mm": 0.5,
+            "m3_dr_in_a_mm": 0.8,
+            "m3_dr_in_b_mm": 7.0,
+            "mag_tilt_m1_deg": 42.0,
+            "mag_tilt_m2_deg": -38.0,
+            "mag_tilt_m3_deg": 35.0,
+            "mag_tilt_aux_deg": -75.0,
+        }
+    )
+    lay_ext = resolve_cft_hempt_layout(extreme)
+    r = np.linspace(0.0, lay_ext.plume_radius_m, lay_ext.radial_cells + 1)
+    z = np.linspace(0.0, lay_ext.z_exit_m + lay_ext.plume_length_m, lay_ext.axial_cells + 1)
+    psi, br, bz = build_cft_hempt_magnetic_field(r, z, lay_ext)
+    assert np.all(np.isfinite(psi)) and np.all(np.isfinite(br)) and np.all(np.isfinite(bz))
+    f_z_lo = 2.0 * np.pi * (psi[1:, :-1] - psi[:-1, :-1])
+    f_z_hi = 2.0 * np.pi * (psi[1:, 1:] - psi[:-1, 1:])
+    f_r_lo = -2.0 * np.pi * (psi[:-1, 1:] - psi[:-1, :-1])
+    f_r_hi = -2.0 * np.pi * (psi[1:, 1:] - psi[1:, :-1])
+    net = (f_z_hi - f_z_lo) + (f_r_hi - f_r_lo)
+    assert float(np.max(np.abs(net))) / max(float(np.max(np.abs(f_z_hi))), 1.0e-30) < 1.0e-14
+
+
+def test_cft_hempt_17d_layout_and_field() -> None:
+    from problems.cft_hempt import build_cft_hempt_magnetic_field, resolve_cft_hempt_layout
+
+    prob = get_problem("cft_hempt")
+    assert prob.space.dim == 17
+    samples = prob.space.sample_designs(8, method="sobol", include_nominal=prob.nominal, seed=7)
+    for params in samples:
+        lay = resolve_cft_hempt_layout(params)
+        assert len(lay.wall_profile_rz_m) == 4
+        # Side-mounted cathode stays strictly outside thruster housing and exhaust plume
+        assert lay.cathode_r_inner_m > lay.housing_outer_radius_m
+        assert lay.cathode_r_outer_m < lay.plume_radius_m
+        assert lay.cathode_z_start_m > lay.z_exit_m
+    lay0 = resolve_cft_hempt_layout(prob.nominal)
+    r = np.linspace(0.0, lay0.plume_radius_m, lay0.radial_cells + 1)
+    z = np.linspace(0.0, lay0.z_exit_m + lay0.plume_length_m, lay0.axial_cells + 1)
+    psi, br, bz = build_cft_hempt_magnetic_field(r, z, lay0)
+    assert np.all(np.isfinite(psi)) and np.all(np.isfinite(br)) and np.all(np.isfinite(bz))
+    # Exact Stokes flux conservation over every cell
+    f_z_lo = 2.0 * np.pi * (psi[1:, :-1] - psi[:-1, :-1])
+    f_z_hi = 2.0 * np.pi * (psi[1:, 1:] - psi[:-1, 1:])
+    f_r_lo = -2.0 * np.pi * (psi[:-1, 1:] - psi[:-1, :-1])
+    f_r_hi = -2.0 * np.pi * (psi[1:, 1:] - psi[1:, :-1])
+    net = (f_z_hi - f_z_lo) + (f_r_hi - f_r_lo)
+    assert float(np.max(np.abs(net))) / max(float(np.max(np.abs(f_z_hi))), 1.0e-30) < 1.0e-14
 
 
 def test_gcp_dryrun_submit_and_tarball(tmp_path: Path) -> None:

@@ -230,33 +230,22 @@ class CutCellGeometry:
 
 
 def analytic_channel_volume_m3(geometry: ChannelGeometry) -> float:
-    """Exact analytic cylindrical plasma volume (bore + conical frustum + optional plume)."""
+    """Exact analytic cylindrical plasma volume (arbitrary piecewise-linear channel + optional plume)."""
 
-    l_bore = geometry.cone_start_z_m - geometry.z_min_m
-    l_cone = geometry.z_max_m - geometry.cone_start_z_m
-    r0 = geometry.bore_radius_m
-    r1 = geometry.exit_radius_m
-    vol_bore = pi * (r0 * r0) * l_bore
-    vol_cone = (pi / 3.0) * l_cone * (r0 * r0 + r0 * r1 + r1 * r1)
+    vol_channel = 0.0
+    for z_a, r_a, z_b, r_b in geometry.wall_segments_m():
+        vol_channel += (pi / 3.0) * (z_b - z_a) * (r_a * r_a + r_a * r_b + r_b * r_b)
     vol_plume = 0.0
     if geometry.has_plume:
         assert geometry.plume_radius_m is not None and geometry.plume_length_m is not None
         vol_plume = pi * (geometry.plume_radius_m**2) * geometry.plume_length_m
-    return float(vol_bore + vol_cone + vol_plume)
+    return float(vol_channel + vol_plume)
 
 
 def _channel_wall_radius(geometry: ChannelGeometry, z_m: np.ndarray | float) -> np.ndarray:
     """Continuous channel wall radius on ``[z_min_m, z_max_m]`` (ignoring any plume jump)."""
 
-    z = np.asarray(z_m, dtype=np.float64)
-    if geometry.cone_start_z_m >= geometry.z_max_m:
-        return np.full_like(z, geometry.bore_radius_m, dtype=np.float64)
-    slope = (geometry.exit_radius_m - geometry.bore_radius_m) / (
-        geometry.z_max_m - geometry.cone_start_z_m
-    )
-    return geometry.bore_radius_m + slope * np.clip(
-        z - geometry.cone_start_z_m, 0.0, geometry.z_max_m - geometry.cone_start_z_m
-    )
+    return geometry.channel_wall_radius_m(z_m)
 
 
 def _linear_cyl_volume(
@@ -437,21 +426,30 @@ def _subsegments_for_intervals(
     """
 
     if wall_radius_fn is None:
-        z_cone = geometry.cone_start_z_m
-        splits = (~is_plume) & (z0 < z_cone) & (z_cone < z1)
-        if not np.any(splits):
+        breakpoints = geometry.wall_breakpoints_z_m()
+        active_bps = [
+            z_bp for z_bp in breakpoints
+            if np.any((~is_plume) & (z0 < z_bp) & (z_bp < z1))
+        ]
+        if not active_bps:
             r_a = _evaluate_wall_profile(geometry, z0, is_plume, None)
             r_b = _evaluate_wall_profile(geometry, z1, is_plume, None)
             return [(r_a, r_b, z1 - z0)]
-        z_mid_split = np.where(splits, z_cone, z1)
-        r_a1 = _evaluate_wall_profile(geometry, z0, is_plume, None)
-        r_b1 = _evaluate_wall_profile(geometry, z_mid_split, is_plume, None)
-        dz1 = z_mid_split - z0
-
-        r_a2 = r_b1
-        r_b2 = _evaluate_wall_profile(geometry, z1, is_plume, None)
-        dz2 = np.where(splits, z1 - z_cone, 0.0)
-        return [(r_a1, r_b1, dz1), (r_a2, r_b2, dz2)]
+        pieces: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+        curr_z0 = z0
+        for z_bp in active_bps:
+            splits = (~is_plume) & (curr_z0 < z_bp) & (z_bp < z1)
+            if not np.any(splits):
+                continue
+            z_end = np.where(splits, z_bp, curr_z0)
+            r_a = _evaluate_wall_profile(geometry, curr_z0, is_plume, None)
+            r_b = _evaluate_wall_profile(geometry, z_end, is_plume, None)
+            pieces.append((r_a, r_b, z_end - curr_z0))
+            curr_z0 = z_end
+        r_a_last = _evaluate_wall_profile(geometry, curr_z0, is_plume, None)
+        r_b_last = _evaluate_wall_profile(geometry, z1, is_plume, None)
+        pieces.append((r_a_last, r_b_last, z1 - curr_z0))
+        return pieces
 
     # Smooth wall_radius_fn: subdivide into `subsamples` sub-intervals.
     n_sub = int(subsamples)
@@ -894,13 +892,9 @@ def intersect_wall_segment_cpu(
     best_nz = np.zeros(r0_a.shape, dtype=np.float64)
 
     segments: list[tuple[float, float, float, float]] = []
-    if channel.cone_start_z_m > channel.z_min_m:
-        segments.append((channel.z_min_m, channel.cone_start_z_m, channel.bore_radius_m, 0.0))
-    if channel.cone_start_z_m < channel.z_max_m:
-        slope = (channel.exit_radius_m - channel.bore_radius_m) / (
-            channel.z_max_m - channel.cone_start_z_m
-        )
-        segments.append((channel.cone_start_z_m, channel.z_max_m, channel.bore_radius_m, slope))
+    for z_a, r_a, z_b, r_b in channel.wall_segments_m():
+        slope = (r_b - r_a) / (z_b - z_a)
+        segments.append((z_a, z_b, r_a, slope))
     if channel.has_plume:
         assert channel.plume_radius_m is not None
         segments.append(
@@ -1156,14 +1150,9 @@ def build_piecewise_wall_profile(
         mat_ff = mat_bore if front_face_material is None else resolve_wall_material_id(front_face_material)
 
         raw_segs = []
-        if channel.cone_start_z_m > channel.z_min_m:
-            raw_segs.append(
-                (channel.bore_radius_m, channel.z_min_m, channel.bore_radius_m, channel.cone_start_z_m, mat_bore)
-            )
-        if channel.cone_start_z_m < channel.z_max_m:
-            raw_segs.append(
-                (channel.bore_radius_m, channel.cone_start_z_m, channel.exit_radius_m, channel.z_max_m, mat_cone)
-            )
+        for z_a, r_a, z_b, r_b in channel.wall_segments_m():
+            mat_seg = mat_bore if abs(r_b - r_a) <= 1.0e-15 else mat_cone
+            raw_segs.append((r_a, z_a, r_b, z_b, mat_seg))
         if channel.has_plume:
             assert channel.plume_radius_m is not None
             assert channel.body_dielectric_radius_m is not None

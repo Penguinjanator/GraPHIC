@@ -3786,6 +3786,11 @@ class WarpBackend:
             obs = self._obs_e_growth if is_electron else self._obs_i_growth
             adaptive = species.bound + max(int(4.0 * obs), 4096, int(0.35 * species.bound)) + injected_per_step * steps
             return min(bound, adaptive)
+        # Prevent exponential worst-case pre-sync compounding from overflowing int32 / VRAM
+        # when device_sync_steps is large (fail-closed STATS_OVERFLOW still guards every sync).
+        if steps > 64:
+            initial_cap = max(int(species.bound * 4), species.bound + 65536) + injected_per_step * steps
+            return min(bound, initial_cap)
         return bound
 
     # ------------------------------------------------------------------ state exchange
@@ -5445,9 +5450,20 @@ class WarpBackend:
                 self._record_d2h_bytes(8 * 8)
                 self.sync_count += 1
             if stats[STATS_OVERFLOW] != 0.0:
-                raise PIC2DValidationError("device particle arrays overflowed their reserved capacity")
+                raise PIC2DValidationError(
+                    f"device particle arrays overflowed their reserved capacity "
+                    f"[step={self.state_meta.get('step', 0)}, slots={int(slots[0])}/{int(slots[1])}, "
+                    f"cap={electrons.capacity}/{ions.capacity}]"
+                )
             if stats[STATS_INVALID] != 0.0:
-                raise PIC2DStabilityError("a particle crossed more than one cell in a step (Courant violation)")
+                phi_arr = self.phi.numpy()
+                phi_min = float(np.min(phi_arr)) if phi_arr.size else 0.0
+                phi_max = float(np.max(phi_arr)) if phi_arr.size else 0.0
+                raise PIC2DStabilityError(
+                    f"a particle crossed more than one cell in a step (Courant violation) "
+                    f"[step={self.state_meta.get('step', 0)}, phi=[{phi_min:.1f}, {phi_max:.1f}] V, "
+                    f"slots={int(slots[0])}/{int(slots[1])}]"
+                )
             if int(slots[0]) > electrons.bound or int(slots[1]) > ions.bound:
                 raise PIC2DValidationError(
                     f"device slot counts {int(slots[0])}/{int(slots[1])} exceed the host bounds {electrons.bound}/{ions.bound}"

@@ -1,0 +1,100 @@
+{
+  "paper_title": "Direct 17-Dimensional Kinetic Multi-Fidelity Optimization and Neural Operator Surrogate Modeling of Cusped-Field Plasma Thrusters",
+  "last_updated": "2026-12-04T23:40:00+11:00",
+  "wave0_tier0": {
+    "campaign_id": "cft_hempt_10000_w0",
+    "grid": "96 x 128 (0.50 mm radial, 0.26-0.79 mm axial; 68 channel + 60 plume)",
+    "physics_time_us_median": 0.600,
+    "physics_time_us_range": [0.425, 0.602],
+    "steps_range": [75000, 85000],
+    "dt_ps_range": [5.0, 8.0],
+    "dsmc_time_accel": 20.0,
+    "total_designs": 10000,
+    "completed_ok": 9986,
+    "pass_rate_pct": 99.86,
+    "errors_total": 14,
+    "error_breakdown": {
+      "courant_violation": 7,
+      "ion_mcc_null_collision_ceiling": 7
+    },
+    "fleet": {
+      "gpu": "NVIDIA H100 80GB HBM3 (Spot, a3-highgpu-1g)",
+      "shards": 128,
+      "regions": {"us-central1": 64, "us-east4": 52, "us-west1": 8, "europe-west4": 4},
+      "preemptions": 0,
+      "wall_clock_min": 173.7,
+      "wall_clock_hr": 2.90,
+      "peak_throughput_designs_per_min": 82.9,
+      "total_gpu_hours": 262.1,
+      "est_spot_cost_usd": 2143.61,
+      "mean_wall_s_per_design": 93.2
+    },
+    "material_comparison": {
+      "BN": {"n": 4989, "med_thrust_mn": 0.199, "med_theta90_deg": 71.06, "med_erosion_mm_khr": 0.0760, "p95_erosion_mm_khr": 0.865, "med_life_khr": 35.0},
+      "Al2O3": {"n": 4997, "med_thrust_mn": 0.201, "med_theta90_deg": 71.11, "med_erosion_mm_khr": 0.0236, "p95_erosion_mm_khr": 0.347, "med_life_khr": 100.0}
+    },
+    "objectives_distribution": {
+      "thrust_mn": {"min": 0.0233, "p10": 0.102, "med": 0.200, "p90": 0.350, "p99": 0.478, "max": 0.673},
+      "anode_isp_s": {"min": 2.97, "p10": 15.5, "med": 32.6, "p90": 63.8, "p99": 109.9, "max": 198.1},
+      "theta_90_deg": {"min": 48.09, "p10": 63.83, "med": 71.08, "p90": 74.50, "p99": 76.39, "max": 78.95},
+      "wall_erosion_mm_khr": {"min": 0.0, "p10": 0.00369, "med": 0.0457, "p90": 0.340, "p99": 2.023, "max": 379.9},
+      "wall_lifetime_khr": {"min": 0.0074, "p10": 7.02, "med": 59.01, "p90": 100.0, "max": 100.0}
+    },
+    "pareto_front_count": 137
+  },
+  "stage1_tier1_calibration_and_pareto137": {
+    "status": "cal32_complete_hardened_for_long_horizon",
+    "campaigns": ["cft_hempt_cal32_tier1", "cft_hempt_pareto125_tier1"],
+    "cal32_completed": 32,
+    "cal32_clean_ok": 15,
+    "cal32_ringing": 2,
+    "cal32_errors": 15,
+    "target_us": 4.0,
+    "trajectory_cadence_us": 0.25,
+    "clean_wall_time_min": 11.5,
+    "spearman_rho_vs_tier0": {
+      "wall_erosion_mm_khr": {"rho": 0.932, "p": 4.24e-07, "n": 15},
+      "theta_90_deg": {"rho": 0.429, "p": 0.111, "n": 15},
+      "anode_isp_s": {"rho": 0.054, "p": 0.85, "n": 15},
+      "thrust_mn": {"rho": -0.225, "p": 0.42, "n": 15}
+    },
+    "plateau_time_us": ">4.0 (requires 12-16 us tier2 probe)"
+  },
+  "stage2_neural_surrogate": {
+    "status": "wave0_9986_shootout_complete",
+    "gcs_dir": "gs://opencft-runs-853160588996/surrogates/cft_hempt_w0_9986/",
+    "n_train": 7989,
+    "n_val": 1997,
+    "epochs": 40,
+    "ufno_2d": {
+      "params": 19905208,
+      "train_wall_s": 327.8,
+      "infer_ms": 0.552,
+      "speedup_vs_pic": 168840,
+      "val_field_rmse": 0.3134,
+      "val_sheath_rmse": 0.2958,
+      "phi_rel_l2_pct": 5.48,
+      "log10_ne_rel_l2_pct": 3.47,
+      "log10_ni_rel_l2_pct": 2.42,
+      "thrust_r2": 0.9817,
+      "isp_r2": 0.9842
+    },
+    "transolver": {
+      "params": 418152,
+      "train_wall_s": 783.5,
+      "infer_ms": 0.933,
+      "speedup_vs_pic": 99890,
+      "val_field_rmse": 0.3199,
+      "val_sheath_rmse": 0.3166,
+      "phi_rel_l2_pct": 5.64,
+      "thrust_r2": 0.9864,
+      "thrust_rho": 0.9939,
+      "isp_r2": 0.9874,
+      "isp_rho": 0.9945,
+      "theta90_r2": 0.9286,
+      "lifetime_r2": 0.8400
+    }
+  },
+  "stage3_wave1_256x_h100": {"status": "pending"},
+  "stage4_wave2_and_tier2": {"status": "pending"}
+}

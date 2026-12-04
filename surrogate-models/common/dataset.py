@@ -137,8 +137,10 @@ class GraphicSurrogateDataset(Dataset):
             paths = [self.root / ep["file"] for ep in manifest["episodes"]]
         else:
             paths = sorted(self.root.glob("episode_*.npz"))
+            if not paths:
+                paths = sorted(self.root.glob("*.npz"))
         if not paths:
-            raise FileNotFoundError(f"No episode_*.npz files found in {self.root}")
+            raise FileNotFoundError(f"No .npz episode files found in {self.root}")
 
         if indices is not None:
             paths = [paths[i] for i in indices]

@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from math import isfinite, sqrt
 from numbers import Real
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 
@@ -105,6 +105,7 @@ class ChannelGeometry:
     body_dielectric_radius_m: float | None = None
     inner_bore_radius_m: float = 0.0
     inner_dielectric_radius_m: float = 0.0
+    wall_profile_rz_m: tuple[tuple[float, float], ...] | None = None
 
     def __post_init__(self) -> None:
         bore = _positive("bore_radius_m", self.bore_radius_m)
@@ -118,12 +119,32 @@ class ChannelGeometry:
             raise PIC2DValidationError("z_max_m must exceed z_min_m")
         if not z_min <= cone <= z_max:
             raise PIC2DValidationError("cone_start_z_m must lie within [z_min_m, z_max_m]")
-        if cone == z_max and exit_radius != bore:
+        if self.wall_profile_rz_m is None and cone == z_max and exit_radius != bore:
             raise PIC2DValidationError("a zero-length cone must keep exit_radius_m == bore_radius_m")
+
+        profile_norm: tuple[tuple[float, float], ...] | None = None
+        if self.wall_profile_rz_m is not None:
+            pts = tuple(
+                (_finite("wall_profile_rz_m.z", zp), _positive("wall_profile_rz_m.r", rp))
+                for zp, rp in self.wall_profile_rz_m
+            )
+            if len(pts) < 2:
+                raise PIC2DValidationError("wall_profile_rz_m must contain at least 2 (z_m, r_m) vertices")
+            if abs(pts[0][0] - z_min) > 1.0e-12 or abs(pts[-1][0] - z_max) > 1.0e-12:
+                raise PIC2DValidationError("wall_profile_rz_m must start at z_min_m and end at z_max_m")
+            for idx in range(len(pts) - 1):
+                if not pts[idx][0] < pts[idx + 1][0]:
+                    raise PIC2DValidationError("wall_profile_rz_m z coordinates must be strictly increasing")
+            profile_norm = pts
+            exit_radius = pts[-1][1]
+
+        min_wall_r = min(rp for _, rp in profile_norm) if profile_norm is not None else min(bore, exit_radius)
+        max_wall_r = max(rp for _, rp in profile_norm) if profile_norm is not None else max(bore, exit_radius)
+
         if inner_bore > 0.0:
-            if inner_bore >= min(bore, exit_radius):
+            if inner_bore >= min_wall_r:
                 raise PIC2DValidationError(
-                    "inner_bore_radius_m must be strictly less than min(bore_radius_m, exit_radius_m)"
+                    "inner_bore_radius_m must be strictly less than minimum channel wall radius"
                 )
             if inner_diel > inner_bore:
                 raise PIC2DValidationError(
@@ -135,6 +156,7 @@ class ChannelGeometry:
             ("bore_radius_m", bore), ("z_min_m", z_min), ("z_max_m", z_max),
             ("cone_start_z_m", cone), ("exit_radius_m", exit_radius),
             ("inner_bore_radius_m", inner_bore), ("inner_dielectric_radius_m", inner_diel),
+            ("wall_profile_rz_m", profile_norm),
         ):
             object.__setattr__(self, name, value)
         if (self.plume_radius_m is None) != (self.plume_length_m is None):
@@ -142,8 +164,8 @@ class ChannelGeometry:
         if self.plume_radius_m is not None:
             plume_radius = _positive("plume_radius_m", self.plume_radius_m)
             plume_length = _positive("plume_length_m", self.plume_length_m)
-            if plume_radius <= max(bore, exit_radius):
-                raise PIC2DValidationError("plume_radius_m must exceed max(bore_radius_m, exit_radius_m) (the front face needs a finite width)")
+            if plume_radius <= max_wall_r:
+                raise PIC2DValidationError("plume_radius_m must exceed maximum channel wall radius (the front face needs a finite width)")
             object.__setattr__(self, "plume_radius_m", plume_radius)
             object.__setattr__(self, "plume_length_m", plume_length)
             body = exit_radius if self.body_dielectric_radius_m is None else _positive("body_dielectric_radius_m", self.body_dielectric_radius_m)
@@ -163,7 +185,11 @@ class ChannelGeometry:
 
     @property
     def max_radius_m(self) -> float:
-        return max(self.bore_radius_m, self.exit_radius_m) if self.plume_radius_m is None else self.plume_radius_m
+        if self.plume_radius_m is not None:
+            return self.plume_radius_m
+        if self.wall_profile_rz_m is not None:
+            return max(rp for _, rp in self.wall_profile_rz_m)
+        return max(self.bore_radius_m, self.exit_radius_m)
 
     @property
     def domain_z_max_m(self) -> float:
@@ -181,19 +207,48 @@ class ChannelGeometry:
     def channel_length_m(self) -> float:
         return self.z_max_m - self.z_min_m
 
+    def wall_segments_m(self) -> tuple[tuple[float, float, float, float], ...]:
+        """Return exact piecewise-linear channel wall segments ``((z_a, r_a, z_b, r_b), ...)``."""
+        if self.wall_profile_rz_m is not None:
+            pts = self.wall_profile_rz_m
+            return tuple((pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]) for i in range(len(pts) - 1))
+        segs: list[tuple[float, float, float, float]] = []
+        if self.cone_start_z_m > self.z_min_m:
+            segs.append((self.z_min_m, self.bore_radius_m, self.cone_start_z_m, self.bore_radius_m))
+        if self.cone_start_z_m < self.z_max_m:
+            segs.append((self.cone_start_z_m, self.bore_radius_m, self.z_max_m, self.exit_radius_m))
+        return tuple(segs)
+
+    def wall_breakpoints_z_m(self) -> tuple[float, ...]:
+        """Return strictly interior axial slope-change coordinates in ``(z_min_m, z_max_m)``."""
+        if self.wall_profile_rz_m is not None:
+            return tuple(zp for zp, _ in self.wall_profile_rz_m[1:-1])
+        if self.z_min_m < self.cone_start_z_m < self.z_max_m:
+            return (self.cone_start_z_m,)
+        return ()
+
+    def channel_wall_radius_m(self, z_m: np.ndarray | float) -> np.ndarray:
+        """Continuous channel wall radius on ``[z_min_m, z_max_m]`` (ignoring any plume jump)."""
+        z = np.asarray(z_m, dtype=np.float64)
+        if self.wall_profile_rz_m is not None:
+            z_pts = np.asarray([p[0] for p in self.wall_profile_rz_m], dtype=np.float64)
+            r_pts = np.asarray([p[1] for p in self.wall_profile_rz_m], dtype=np.float64)
+            out = np.interp(z, z_pts, r_pts)
+            return np.asarray(out, dtype=np.float64)
+        if self.cone_start_z_m >= self.z_max_m:
+            return np.full_like(z, self.bore_radius_m, dtype=np.float64)
+        slope = (self.exit_radius_m - self.bore_radius_m) / (self.z_max_m - self.cone_start_z_m)
+        return self.bore_radius_m + slope * np.clip(z - self.cone_start_z_m, 0.0, self.z_max_m - self.cone_start_z_m)
+
     def wall_radius_m(self, z_m: np.ndarray | float) -> np.ndarray:
         z = np.asarray(z_m, dtype=np.float64)
-        if self.cone_start_z_m >= self.z_max_m:
-            radius = np.full_like(z, self.bore_radius_m)
-        else:
-            slope = (self.exit_radius_m - self.bore_radius_m) / (self.z_max_m - self.cone_start_z_m)
-            radius = self.bore_radius_m + slope * np.clip(z - self.cone_start_z_m, 0.0, self.z_max_m - self.cone_start_z_m)
+        radius = self.channel_wall_radius_m(z)
         if self.plume_radius_m is not None:
             radius = np.where(z >= self.z_max_m, self.plume_radius_m, radius)
         return radius
 
-    def to_dict(self) -> dict[str, float]:
-        record: dict[str, float] = {
+    def to_dict(self) -> dict[str, Any]:
+        record: dict[str, Any] = {
             "bore_radius_m": self.bore_radius_m,
             "z_min_m": self.z_min_m,
             "z_max_m": self.z_max_m,
@@ -210,6 +265,8 @@ class ChannelGeometry:
             record["inner_bore_radius_m"] = self.inner_bore_radius_m
             if self.inner_dielectric_radius_m > 0.0:
                 record["inner_dielectric_radius_m"] = self.inner_dielectric_radius_m
+        if self.wall_profile_rz_m is not None:
+            record["wall_profile_rz_m"] = [[float(zp), float(rp)] for zp, rp in self.wall_profile_rz_m]
         return record
 
 
@@ -228,14 +285,23 @@ class Grid2D:
         object.__setattr__(self, "axial_cells", nz)
         if not isfinite(self.dr_m) or self.dr_m <= 0.0 or not isfinite(self.dz_m) or self.dz_m <= 0.0:
             raise PIC2DValidationError("grid spacing must be finite and positive")
-        # The straight bore radius must lie on a radial grid line so the
-        # straight dielectric wall is represented exactly (no staircase there).
-        bore_index = self.geometry.bore_radius_m / self.dr_m
-        if abs(bore_index - round(bore_index)) > 1.0e-9 or round(bore_index) < 1:
-            raise PIC2DValidationError(
-                "bore_radius_m must be an integer number (>=1) of radial cells"
-            )
+        # The straight bore radius must lie on a radial grid line for legacy
+        # staircased straight-bore geometries. Piecewise-linear cut-cell profiles
+        # (wall_profile_rz_m) represent arbitrary sub-cell radial contours directly.
+        if self.geometry.wall_profile_rz_m is None:
+            bore_index = self.geometry.bore_radius_m / self.dr_m
+            if abs(bore_index - round(bore_index)) > 1.0e-9 or round(bore_index) < 1:
+                raise PIC2DValidationError(
+                    "bore_radius_m must be an integer number (>=1) of radial cells"
+                )
+        else:
+            min_r = min(rp for _, rp in self.geometry.wall_profile_rz_m)
+            if min_r < self.dr_m - 1.0e-12:
+                raise PIC2DValidationError(
+                    "minimum wall_profile_rz_m radius must span at least 1 radial cell"
+                )
         if self.geometry.inner_bore_radius_m > 0.0:
+            bore_index = self.geometry.bore_radius_m / self.dr_m
             inner_index = self.geometry.inner_bore_radius_m / self.dr_m
             if (
                 abs(inner_index - round(inner_index)) > 1.0e-9
@@ -256,13 +322,17 @@ class Grid2D:
                         "inner_dielectric_radius_m must be an integer number (>=1) of radial cells within inner_bore_radius_m"
                     )
         if self.geometry.has_plume:
-            # v2.0: the exit plane, the exit lip and the dielectric/conductor split of the
-            # front face must lie on grid lines so the L-shaped domain is represented exactly.
-            for name, value, spacing in (
-                ("z_max_m (channel exit plane)", self.geometry.channel_length_m, self.dz_m),
-                ("exit_radius_m", self.geometry.exit_radius_m, self.dr_m),
-                ("body_dielectric_radius_m", float(self.geometry.body_dielectric_radius_m), self.dr_m),
-            ):
+            # v2.0: the exit plane (and for legacy non-polyline geometries, exit lip & body split)
+            # must lie on grid lines so the L-shaped domain is represented cleanly.
+            plume_checks = [("z_max_m (channel exit plane)", self.geometry.channel_length_m, self.dz_m)]
+            if self.geometry.wall_profile_rz_m is None:
+                plume_checks.extend(
+                    [
+                        ("exit_radius_m", self.geometry.exit_radius_m, self.dr_m),
+                        ("body_dielectric_radius_m", float(self.geometry.body_dielectric_radius_m), self.dr_m),
+                    ]
+                )
+            for name, value, spacing in plume_checks:
                 index = value / spacing
                 if abs(index - round(index)) > 1.0e-9 or round(index) < 1:
                     raise PIC2DValidationError(f"{name} must be an integer number of cells for a plume domain")

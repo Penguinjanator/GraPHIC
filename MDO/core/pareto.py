@@ -25,8 +25,13 @@ def fast_non_dominated_sort(
     objectives_min: np.ndarray,
     constraint_violations: np.ndarray | None = None,
 ) -> list[list[int]]:
-    """Return Pareto fronts ``[F_0, F_1, ...]`` (indices into rows of ``objectives_min``)."""
-    n = int(objectives_min.shape[0])
+    """Return Pareto fronts ``[F_0, F_1, ...]`` (indices into rows of ``objectives_min``).
+
+    Vectorized NumPy implementation of Deb's feasibility-first constrained
+    non-dominated sort (exact equivalence to pairwise ``_dominates_constrained``).
+    """
+    obj = np.asarray(objectives_min, dtype=np.float64)
+    n = int(obj.shape[0])
     if n == 0:
         return []
     cvs = (
@@ -35,34 +40,60 @@ def fast_non_dominated_sort(
         else np.asarray(constraint_violations, dtype=np.float64)
     )
 
-    dominated_sets: list[list[int]] = [[] for _ in range(n)]
-    domination_counts = np.zeros(n, dtype=np.int64)
-    fronts: list[list[int]] = [[]]
+    feas_idx = np.flatnonzero(cvs <= 0.0)
+    infeas_idx = np.flatnonzero(cvs > 0.0)
 
-    for p in range(n):
-        for q in range(p + 1, n):
-            if _dominates_constrained(objectives_min[p], cvs[p], objectives_min[q], cvs[q]):
-                dominated_sets[p].append(q)
-                domination_counts[q] += 1
-            elif _dominates_constrained(objectives_min[q], cvs[q], objectives_min[p], cvs[p]):
-                dominated_sets[q].append(p)
-                domination_counts[p] += 1
+    fronts: list[list[int]] = []
 
-    for p in range(n):
-        if domination_counts[p] == 0:
-            fronts[0].append(p)
+    # 1) Feasible points strictly dominate all infeasible points; sort them first.
+    nf = int(feas_idx.size)
+    if nf == 1:
+        fronts.append([int(feas_idx[0])])
+    elif nf > 1:
+        f_obj = obj[feas_idx]
+        # Compute domination counts and dominated lists in vectorized row chunks
+        # to bound peak memory even for large N (e.g., 2,560–20,000 designs).
+        chunk = 256
+        dom_counts = np.zeros(nf, dtype=np.int64)
+        dominated_rows: list[np.ndarray] = [np.empty(0, dtype=np.int32)] * nf
 
-    i = 0
-    while i < len(fronts) and fronts[i]:
-        next_front: list[int] = []
-        for p in fronts[i]:
-            for q in dominated_sets[p]:
-                domination_counts[q] -= 1
-                if domination_counts[q] == 0:
-                    next_front.append(q)
-        i += 1
-        if next_front:
-            fronts.append(next_front)
+        for start in range(0, nf, chunk):
+            end = min(start + chunk, nf)
+            blk = f_obj[start:end]  # (B, M)
+            # blk[i] dominates f_obj[j] iff all(blk[i] <= f_obj[j]) and any(blk[i] < f_obj[j])
+            le = np.all(blk[:, None, :] <= f_obj[None, :, :], axis=2)
+            lt = np.any(blk[:, None, :] < f_obj[None, :, :], axis=2)
+            dom = le & lt  # (B, nf)
+            dom_counts += dom.sum(axis=0, dtype=np.int64)
+            for bi in range(end - start):
+                dominated_rows[start + bi] = np.flatnonzero(dom[bi]).astype(np.int32, copy=False)
+
+        cur = np.flatnonzero(dom_counts == 0)
+        while cur.size > 0:
+            fronts.append([int(feas_idx[i]) for i in cur.tolist()])
+            next_list: list[int] = []
+            for p in cur.tolist():
+                qs = dominated_rows[p]
+                if qs.size == 0:
+                    continue
+                dom_counts[qs] -= 1
+                zero_mask = dom_counts[qs] == 0
+                if np.any(zero_mask):
+                    next_list.extend(qs[zero_mask].tolist())
+            cur = np.asarray(sorted(next_list), dtype=np.int64) if next_list else np.empty(0, dtype=np.int64)
+
+    # 2) Infeasible points are strictly weak-ordered by ascending constraint violation.
+    if infeas_idx.size > 0:
+        infeas_cvs = cvs[infeas_idx]
+        order = np.argsort(infeas_cvs, kind="mergesort")
+        sorted_idx = infeas_idx[order]
+        sorted_cvs = infeas_cvs[order]
+        # Group exact-tie CV values into the same front
+        splits = np.flatnonzero(sorted_cvs[1:] != sorted_cvs[:-1]) + 1
+        groups = np.split(sorted_idx, splits)
+        for grp in groups:
+            fronts.append([int(i) for i in grp.tolist()])
+
     return fronts
 
 

@@ -25,10 +25,18 @@ class ThrusterMDOProblem(Protocol):
 
 
 def available_problems() -> tuple[str, ...]:
-    return ("git_optics", "magnetic_nozzle", "spt100")
+    return ("cft_hempt", "cft_hempt_27d", "git_optics", "magnetic_nozzle", "spt100")
 
 
 def get_problem(name: str) -> ThrusterMDOProblem:
+    if name == "cft_hempt":
+        from .cft_hempt import CFTHemptMDOProblem
+
+        return CFTHemptMDOProblem()
+    if name == "cft_hempt_27d":
+        from .cft_hempt import CFTHempt27DMDOProblem
+
+        return CFTHempt27DMDOProblem()
     if name == "git_optics":
         from .git_optics import GITOpticsMDOProblem
 

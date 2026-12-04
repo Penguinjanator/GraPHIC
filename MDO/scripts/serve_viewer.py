@@ -77,8 +77,12 @@ def _resolve_gcloud_cmd() -> str | None:
 def _gcloud_env() -> dict[str, str]:
     env = dict(os.environ)
     env["CLOUDSDK_CORE_DISABLE_PROMPTS"] = "1"
-    env["CLOUDSDK_STORAGE_PROCESS_COUNT"] = "1"
-    env["CLOUDSDK_STORAGE_THREAD_COUNT"] = "2"
+    if os.name == "nt":
+        env["CLOUDSDK_STORAGE_PROCESS_COUNT"] = "1"
+        env["CLOUDSDK_STORAGE_THREAD_COUNT"] = "2"
+    else:
+        env["CLOUDSDK_STORAGE_PROCESS_COUNT"] = "4"
+        env["CLOUDSDK_STORAGE_THREAD_COUNT"] = "4"
     return env
 
 
@@ -196,6 +200,7 @@ class CampaignRegistry:
         self._sync_errors: dict[str, str] = {}
         self._discovery_error: str | None = None
         self._sync_in_progress: bool = False
+        self._snapshot_cache: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
 
         if self.gcs_enabled and self.requested_campaign:
             self._register_gcs_campaign_locked(self.requested_campaign)
@@ -322,7 +327,7 @@ class CampaignRegistry:
                     gcs_uri,
                     str(local_dir),
                 ],
-                timeout_s=45,
+                timeout_s=120,
             )
             with self._lock:
                 self._last_sync_at[campaign_id] = _iso_utc()
@@ -433,6 +438,49 @@ class CampaignRegistry:
                 "campaigns": items,
             }
 
+    @staticmethod
+    def _campaign_fingerprint(cdir: Path) -> tuple[Any, ...]:
+        """Fast mtime/count fingerprint so unchanged campaigns serve cached snapshots in <2 ms."""
+        def _file_sig(p: Path) -> tuple[int, int]:
+            try:
+                st = p.stat()
+                return (st.st_mtime_ns, st.st_size)
+            except OSError:
+                return (0, 0)
+
+        def _dir_sig(d: Path) -> tuple[int, int]:
+            try:
+                dir_mtime = d.stat().st_mtime_ns
+            except OSError:
+                return (0, 0)
+            count = 0
+            max_mtime = dir_mtime
+            try:
+                with os.scandir(d) as it:
+                    for entry in it:
+                        name = entry.name
+                        if name.endswith(".tmp.json") or name.endswith("_.gstmp"):
+                            continue
+                        count += 1
+                        try:
+                            mt = entry.stat().st_mtime_ns
+                            if mt > max_mtime:
+                                max_mtime = mt
+                        except OSError:
+                            pass
+            except OSError:
+                return (0, 0)
+            return (count, max_mtime)
+
+        return (
+            _file_sig(cdir / "plan.json"),
+            _file_sig(cdir / "manifest.json"),
+            _dir_sig(cdir / "results"),
+            _dir_sig(cdir / "status"),
+            _dir_sig(cdir / "previews"),
+            _dir_sig(cdir / "episodes"),
+        )
+
     def get_snapshot(self, campaign_key: str | None, *, force_sync: bool = False) -> dict[str, Any]:
         entry = self.resolve_campaign(campaign_key)
         if entry is None:
@@ -483,12 +531,23 @@ class CampaignRegistry:
 
         cdir = Path(entry["local_path"])
         cdir.mkdir(parents=True, exist_ok=True)
-        snap = build_campaign_snapshot(
-            cdir,
-            campaign_id=cid,
-            source=str(entry["source"]),
-            gcs_uri=str(entry["gcs_uri"]),
-        )
+        cache_key = f"{entry['key']}::{entry['source']}"
+        fp = self._campaign_fingerprint(cdir)
+        snap: dict[str, Any] | None = None
+        if not force_sync:
+            with self._lock:
+                cached = self._snapshot_cache.get(cache_key)
+                if cached is not None and cached[0] == fp:
+                    snap = dict(cached[1])
+        if snap is None:
+            snap = build_campaign_snapshot(
+                cdir,
+                campaign_id=cid,
+                source=str(entry["source"]),
+                gcs_uri=str(entry["gcs_uri"]),
+            )
+            with self._lock:
+                self._snapshot_cache[cache_key] = (fp, dict(snap))
         with self._lock:
             snap["sync_meta"] = {
                 "campaign_key": entry["key"],

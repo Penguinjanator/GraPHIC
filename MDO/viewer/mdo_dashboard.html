@@ -484,9 +484,13 @@ main{padding:14px 0 36px;display:flex;flex-direction:column;gap:14px}
   justify-content:center;
   text-align:center;
   padding:18px;
+  background:rgba(11,15,22,0.88);
   color:var(--muted);
   font-size:12.5px;
   pointer-events:none;
+}
+:root[data-theme="light"] .canvas-placeholder{
+  background:rgba(241,245,251,0.92);
 }
 .field-axis-row{
   display:flex;
@@ -952,6 +956,10 @@ window.addEventListener("error", function(ev) {
     sortDir: "asc",
     autoRefresh: !isStandalone,
     refreshTimer: null,
+    isFetchingSnapshot: false,
+    lastSnapSig: null,
+    currentPreview: null,
+    currentPreviewDesignId: null,
     currentGrid: null,
     currentMinMax: [0, 1]
   };
@@ -1023,13 +1031,33 @@ window.addEventListener("error", function(ev) {
   // ---------------------------------------------------------------------------
   // Data Fetching (Live Server vs. Standalone)
   // ---------------------------------------------------------------------------
+  function snapshotSignature(snap) {
+    if (!snap) return "";
+    const c = snap.counts || {};
+    const shards = (snap.shards || []).map(s => `${s.shard_id}:${s.state}:${s.completed_count}:${s.current_design_id || ""}`).join("|");
+    return [
+      snap.campaign_id || "",
+      snap.source || "",
+      c.total_planned || 0,
+      c.completed_ok || 0,
+      c.completed_error || 0,
+      c.in_progress || 0,
+      c.feasible || 0,
+      c.pareto_count || 0,
+      snap.hypervolume || 0,
+      shards
+    ].join("#");
+  }
+
   async function loadCampaignsAndSnapshot(forceSync) {
     if (isStandalone) {
       state.snapshot = window.__MDO_STANDALONE_SNAPSHOT__;
       state.activeCampaignKey = state.snapshot.campaign_id;
-      renderAll();
+      renderAll(false);
       return;
     }
+    if (state.isFetchingSnapshot && !forceSync) return;
+    state.isFetchingSnapshot = true;
     try {
       const cResp = await fetch("/api/campaigns", { cache: "no-store" });
       if (cResp.ok) {
@@ -1042,14 +1070,24 @@ window.addEventListener("error", function(ev) {
       if (forceSync) q.set("force", "1");
       const sResp = await fetch("/api/snapshot?" + q.toString(), { cache: "no-store" });
       if (!sResp.ok) throw new Error("Snapshot HTTP " + sResp.status);
-      state.snapshot = await sResp.json();
+      const nextSnap = await sResp.json();
+      const nextSig = snapshotSignature(nextSnap);
+      const isUnchanged = !forceSync && state.snapshot !== null && nextSig === state.lastSnapSig;
+      state.snapshot = nextSnap;
+      state.lastSnapSig = nextSig;
       if (state.snapshot && state.snapshot.sync_meta && state.snapshot.sync_meta.campaign_key) {
         state.activeCampaignKey = state.snapshot.sync_meta.campaign_key;
       }
-      renderAll();
+      if (isUnchanged) {
+        renderHeader(state.snapshot);
+      } else {
+        renderAll(Boolean(state.selectedDesignId && !forceSync));
+      }
     } catch (err) {
       $("syncDot").className = "pulse-dot err";
       $("syncText").textContent = "Server poll error: " + (err && err.message ? err.message : String(err));
+    } finally {
+      state.isFetchingSnapshot = false;
     }
   }
 
@@ -1070,15 +1108,23 @@ window.addEventListener("error", function(ev) {
     }).join("");
   }
 
-  async function fetchDesignPreview(designId) {
+  function getCachedPreview(designId) {
     if (!designId) return null;
     const cacheKey = (state.activeCampaignKey || "static") + "::" + designId;
     if (state.previewCache[cacheKey]) return state.previewCache[cacheKey];
-    if (isStandalone) {
-      const p = standalonePreviews[designId] || null;
-      if (p) state.previewCache[cacheKey] = p;
-      return p;
+    if (isStandalone && standalonePreviews[designId]) {
+      state.previewCache[cacheKey] = standalonePreviews[designId];
+      return state.previewCache[cacheKey];
     }
+    return null;
+  }
+
+  async function fetchDesignPreview(designId) {
+    if (!designId) return null;
+    const cached = getCachedPreview(designId);
+    if (cached) return cached;
+    if (isStandalone) return null;
+    const cacheKey = (state.activeCampaignKey || "static") + "::" + designId;
     const q = new URLSearchParams();
     if (state.activeCampaignKey) q.set("campaign", state.activeCampaignKey);
     try {
@@ -1095,7 +1141,7 @@ window.addEventListener("error", function(ev) {
   // ---------------------------------------------------------------------------
   // Rendering Orchestrator
   // ---------------------------------------------------------------------------
-  function renderAll() {
+  function renderAll(isBackgroundRefresh) {
     const snap = state.snapshot;
     if (!snap) return;
 
@@ -1118,7 +1164,7 @@ window.addEventListener("error", function(ev) {
       if (current) state.selectedDesignId = current.design_id;
     }
     if (state.selectedDesignId) {
-      renderInspector(state.selectedDesignId);
+      renderInspector(state.selectedDesignId, { isBackgroundRefresh: Boolean(isBackgroundRefresh) });
     } else {
       clearInspector();
     }
@@ -1488,18 +1534,28 @@ window.addEventListener("error", function(ev) {
     renderInspector(designId);
   }
 
+  function clearFieldCanvas(message) {
+    const canvas = $("fieldCanvas");
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    state.currentGrid = null;
+    $("canvasPlaceholder").style.display = "flex";
+    $("canvasPlaceholder").textContent = message || "Select a completed design to inspect its 2D plasma fields.";
+    $("fieldHoverReadout").textContent = "Hover canvas for (r, z) value";
+    updateColorbar(null, null);
+  }
+
   function clearInspector() {
     $("inspectorBadges").innerHTML = "";
     $("inspectorParams").innerHTML = '<tr><td class="muted">No design selected</td></tr>';
     $("inspectorObjectives").innerHTML = '<tr><td class="muted">—</td></tr>';
-    const ctx = $("fieldCanvas").getContext("2d");
-    ctx.clearRect(0, 0, $("fieldCanvas").width, $("fieldCanvas").height);
-    $("canvasPlaceholder").style.display = "flex";
-    $("canvasPlaceholder").textContent = "Select a completed design to inspect its 2D plasma fields.";
-    state.currentGrid = null;
+    state.currentPreview = null;
+    state.currentPreviewDesignId = null;
+    clearFieldCanvas("Select a completed design to inspect its 2D plasma fields.");
   }
 
-  async function renderInspector(designId) {
+  async function renderInspector(designId, opts) {
+    const isBg = Boolean(opts && opts.isBackgroundRefresh);
     const d = getDesignById(designId);
     if (!d) { clearInspector(); return; }
 
@@ -1562,31 +1618,46 @@ window.addEventListener("error", function(ev) {
     $("inspectorObjectives").innerHTML = objRows.length ? objRows.join("") : '<tr><td class="muted">Pending evaluation…</td></tr>';
 
     // Load 2D preview
-    const ph = $("canvasPlaceholder");
     if (!d.has_preview) {
-      state.currentGrid = null;
-      const ctx = $("fieldCanvas").getContext("2d");
-      ctx.clearRect(0, 0, $("fieldCanvas").width, $("fieldCanvas").height);
-      ph.style.display = "flex";
-      ph.textContent = d.status === "completed"
-        ? `No 2D preview file found for ${d.design_id} (previews/${d.design_id}.json not uploaded yet).`
-        : `${d.design_id} is ${d.status.replace("_", " ")} — 2D plasma fields will appear once simulation completes.`;
-      updateColorbar(null, null);
+      state.currentPreview = null;
+      state.currentPreviewDesignId = null;
+      clearFieldCanvas(
+        d.status === "completed"
+          ? `No 2D preview file found for ${d.design_id} (previews/${d.design_id}.json not uploaded yet).`
+          : `${d.design_id} is ${d.status.replace("_", " ")} — 2D plasma fields will appear once simulation completes.`
+      );
       return;
     }
 
-    ph.style.display = "flex";
-    ph.textContent = `Loading 2D preview for ${d.design_id}…`;
+    // Fast synchronous path if already cached (prevents flicker on tab switch & background refresh)
+    const cached = getCachedPreview(designId);
+    if (cached) {
+      state.currentPreview = cached;
+      state.currentPreviewDesignId = designId;
+      if (!isBg || !state.currentGrid) {
+        const availFields = ["phi_v", "log10_ne", "te_ev", "v_iz_kms"].filter(f => Array.isArray(cached[f]) && cached[f].length > 0);
+        if (availFields.length && !availFields.includes(state.activeField)) {
+          state.activeField = availFields[0];
+          syncFieldTabButtons();
+        }
+        drawFieldCanvas(cached);
+      }
+      return;
+    }
+
+    state.currentPreview = null;
+    state.currentPreviewDesignId = null;
+    clearFieldCanvas(`Loading 2D preview for ${d.design_id}…`);
     const preview = await fetchDesignPreview(designId);
     if (state.selectedDesignId !== designId) return; // superseded by newer click
 
     if (!preview) {
-      state.currentGrid = null;
-      ph.textContent = `Preview unavailable for ${d.design_id}.`;
-      updateColorbar(null, null);
+      clearFieldCanvas(`Preview unavailable for ${d.design_id} (check viewer server connection or click Refresh).`);
       return;
     }
 
+    state.currentPreview = preview;
+    state.currentPreviewDesignId = designId;
     // Auto-select an available channel if activeField is missing
     const availFields = ["phi_v", "log10_ne", "te_ev", "v_iz_kms"].filter(f => Array.isArray(preview[f]) && preview[f].length > 0);
     if (availFields.length && !availFields.includes(state.activeField)) {
@@ -1654,7 +1725,8 @@ window.addEventListener("error", function(ev) {
     if (!Number.isFinite(minV) || !Number.isFinite(maxV)) {
       minV = 0; maxV = 1;
     }
-    const span = Math.abs(maxV - minV) > 1e-12 ? (maxV - minV) : 1.0;
+    const isConst = Math.abs(maxV - minV) <= 1e-12;
+    const span = isConst ? 1.0 : (maxV - minV);
 
     canvas.width = nz;
     canvas.height = nr;
@@ -1676,7 +1748,7 @@ window.addEventListener("error", function(ev) {
           continue;
         }
         const v = Number(row[z]);
-        const t = Number.isFinite(v) ? Math.max(0, Math.min(1, (v - minV) / span)) : 0;
+        const t = !Number.isFinite(v) ? 0 : (isConst ? 0.5 : Math.max(0, Math.min(1, (v - minV) / span)));
         const c = Math.round(t * 255) * 3;
         img.data[idx] = lut[c];
         img.data[idx + 1] = lut[c + 1];
@@ -1915,9 +1987,12 @@ window.addEventListener("error", function(ev) {
   $("campaignSelect").addEventListener("change", () => {
     state.activeCampaignKey = $("campaignSelect").value;
     state.selectedDesignId = null;
+    state.currentPreview = null;
+    state.currentPreviewDesignId = null;
+    state.lastSnapSig = null;
     state.xObj = null;
     state.yObj = null;
-    loadCampaignsAndSnapshot(false);
+    loadCampaignsAndSnapshot(true);
   });
 
   $("refreshBtn").addEventListener("click", async () => {
@@ -1963,25 +2038,42 @@ window.addEventListener("error", function(ev) {
   $("showStepChk").addEventListener("change", e => { state.showParetoStep = e.target.checked; renderPareto(); });
   $("searchInput").addEventListener("input", e => { state.search = e.target.value; renderTable(); });
 
+  async function redrawActiveField() {
+    const did = state.selectedDesignId;
+    if (!did) {
+      updateColorbar(null, null);
+      return;
+    }
+    const cached = (state.currentPreviewDesignId === did && state.currentPreview) || getCachedPreview(did);
+    if (cached) {
+      state.currentPreview = cached;
+      state.currentPreviewDesignId = did;
+      drawFieldCanvas(cached);
+      return;
+    }
+    clearFieldCanvas(`Loading 2D preview for ${did}…`);
+    const preview = await fetchDesignPreview(did);
+    if (state.selectedDesignId !== did) return;
+    if (!preview) {
+      clearFieldCanvas(`Preview unavailable for ${did} (check viewer server connection or click Refresh).`);
+      return;
+    }
+    state.currentPreview = preview;
+    state.currentPreviewDesignId = did;
+    drawFieldCanvas(preview);
+  }
+
   $("fieldTabs").querySelectorAll(".tab-btn").forEach(btn => {
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", () => {
       state.activeField = btn.getAttribute("data-field");
       syncFieldTabButtons();
-      if (state.selectedDesignId) {
-        const preview = await fetchDesignPreview(state.selectedDesignId);
-        if (preview) drawFieldCanvas(preview);
-      }
+      redrawActiveField();
     });
   });
 
-  $("cmapSelect").addEventListener("change", async () => {
+  $("cmapSelect").addEventListener("change", () => {
     state.activeCmap = $("cmapSelect").value;
-    if (state.selectedDesignId) {
-      const preview = await fetchDesignPreview(state.selectedDesignId);
-      if (preview) drawFieldCanvas(preview);
-    } else {
-      updateColorbar(null, null);
-    }
+    redrawActiveField();
   });
 
   $("fieldCanvas").addEventListener("mousemove", ev => {
