@@ -65,38 +65,86 @@ class _MemDataset(torch.utils.data.Dataset):
 
 def _download_gcs_dir(gcs_prefix: str, local_dir: Path) -> int:
     local_dir.mkdir(parents=True, exist_ok=True)
+    prefixes = [p.strip() for p in gcs_prefix.split(",") if p.strip()]
+    total = 0
+    for pi, pref_uri in enumerate(prefixes):
+        # Fast-path GCSFuse mount when running on Vertex AI
+        if pref_uri.startswith("gs://"):
+            fuse_dir = Path("/gcs") / pref_uri[5:].rstrip("/")
+            if fuse_dir.is_dir():
+                npz_list = sorted(fuse_dir.glob("*.npz"))
+                if npz_list:
+                    print(f"[gcs-fuse] Linking {len(npz_list)} .npz episodes from {fuse_dir}", flush=True)
+                    for src in npz_list:
+                        dst = local_dir / f"p{pi}_{src.name}"
+                        if not dst.exists():
+                            dst.symlink_to(src)
+                    total += len(npz_list)
+                    continue
+        try:
+            from google.cloud import storage
+
+            assert pref_uri.startswith("gs://")
+            rest = pref_uri[5:]
+            bucket_name, prefix = rest.split("/", 1)
+            prefix = prefix.rstrip("/") + "/"
+            client = storage.Client()
+            blobs = [b for b in client.list_blobs(bucket_name, prefix=prefix) if b.name.endswith(".npz")]
+            print(f"[gcs] Found {len(blobs)} .npz episodes under {pref_uri}", flush=True)
+
+            def _fetch(blob: Any, _pi: int = pi) -> int:
+                dst = local_dir / f"p{_pi}_{Path(blob.name).name}"
+                if not dst.exists():
+                    blob.download_to_filename(str(dst))
+                return 1
+
+            t0 = time.perf_counter()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
+                list(ex.map(_fetch, blobs))
+            print(f"[gcs] Downloaded {len(blobs)} episodes in {time.perf_counter() - t0:.1f}s", flush=True)
+            total += len(blobs)
+        except Exception as exc:
+            print(f"[gcs] python client fallback ({exc}); trying gcloud storage cp", flush=True)
+            sub_dir = local_dir / f"p{pi}"
+            sub_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.run(
+                ["gcloud", "storage", "cp", f"{pref_uri.rstrip('/')}/*.npz", str(sub_dir) + "/"],
+                check=True,
+            )
+            for f in sub_dir.glob("*.npz"):
+                f.rename(local_dir / f"p{pi}_{f.name}")
+            total += len(list(local_dir.glob(f"p{pi}_*.npz")))
+    return total
+
+
+def _download_single_file(gcs_uri: str, dst: Path) -> bool:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if gcs_uri.startswith("gs://"):
+        fuse_path = Path("/gcs") / gcs_uri[5:]
+        if fuse_path.is_file():
+            dst.write_bytes(fuse_path.read_bytes())
+            return True
     try:
         from google.cloud import storage
 
-        assert gcs_prefix.startswith("gs://")
-        rest = gcs_prefix[5:]
-        bucket_name, prefix = rest.split("/", 1)
-        prefix = prefix.rstrip("/") + "/"
-        client = storage.Client()
-        blobs = [b for b in client.list_blobs(bucket_name, prefix=prefix) if b.name.endswith(".npz")]
-        print(f"[gcs] Found {len(blobs)} .npz episodes under {gcs_prefix}", flush=True)
-
-        def _fetch(blob: Any) -> int:
-            dst = local_dir / Path(blob.name).name
-            if not dst.exists():
-                blob.download_to_filename(str(dst))
-            return 1
-
-        t0 = time.perf_counter()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
-            list(ex.map(_fetch, blobs))
-        print(f"[gcs] Downloaded {len(blobs)} episodes in {time.perf_counter() - t0:.1f}s", flush=True)
-        return len(blobs)
-    except Exception as exc:
-        print(f"[gcs] python client fallback ({exc}); trying gcloud storage cp", flush=True)
-        subprocess.run(
-            ["gcloud", "storage", "cp", f"{gcs_prefix.rstrip('/')}/*.npz", str(local_dir) + "/"],
-            check=True,
-        )
-        return len(list(local_dir.glob("*.npz")))
+        rest = gcs_uri[5:]
+        bucket_name, blob_name = rest.split("/", 1)
+        storage.Client().bucket(bucket_name).blob(blob_name).download_to_filename(str(dst))
+        return True
+    except Exception:
+        res = subprocess.run(["gcloud", "storage", "cp", gcs_uri, str(dst)], check=False)
+        return res.returncode == 0 and dst.is_file()
 
 
 def _upload_file(local_path: Path, gcs_uri: str) -> None:
+    if gcs_uri.startswith("gs://"):
+        fuse_path = Path("/gcs") / gcs_uri[5:]
+        try:
+            fuse_path.parent.mkdir(parents=True, exist_ok=True)
+            fuse_path.write_bytes(local_path.read_bytes())
+            return
+        except Exception:
+            pass
     try:
         from google.cloud import storage
 
@@ -136,6 +184,13 @@ def _load_episodes(
                 bad += 1
         except Exception:
             bad += 1
+    if samples:
+        max_gp = max(int(s["global_params"].shape[0]) for s in samples)
+        for s in samples:
+            cur = int(s["global_params"].shape[0])
+            if cur < max_gp:
+                pad = torch.zeros(max_gp - cur, dtype=torch.float32)
+                s["global_params"] = torch.cat([s["global_params"], pad], dim=0)
     print(f"[data] Loaded {len(samples)} valid episodes ({bad} skipped) in {time.perf_counter() - t0:.1f}s", flush=True)
     return ids, samples
 
@@ -329,6 +384,7 @@ def _train_with_full_telemetry(
     gcs_out: str,
     val_ids: list[str],
     eval_every: int = 2,
+    init_ckpt_path: Path | None = None,
 ) -> tuple[torch.nn.Module, ShootoutResult, dict[str, Any]]:
     torch.manual_seed(seed)
     use_cuda = torch.cuda.is_available()
@@ -347,6 +403,13 @@ def _train_with_full_telemetry(
         global_param_dim=int(s0["global_params"].shape[0]),
         num_objectives=int(s0["target_objectives"].shape[0]),
     ).to(dev)
+    if init_ckpt_path is not None and init_ckpt_path.is_file():
+        ckpt = torch.load(init_ckpt_path, map_location=dev, weights_only=False)
+        sd = ckpt.get("state_dict", ckpt)
+        cur_sd = model.state_dict()
+        compat = {k: v for k, v in sd.items() if k in cur_sd and cur_sd[k].shape == v.shape}
+        missing, unexpected = model.load_state_dict(compat, strict=False)
+        print(f"[{method}] Loaded pretrained weights from {init_ckpt_path.name}: {len(compat)}/{len(cur_sd)} tensors matched ({len(missing)} fresh)", flush=True)
     param_count = sum(p.numel() for p in model.parameters() if p.requires_grad)
 
     criterion = PlasmaSurrogateLoss(PlasmaLossConfig())
@@ -492,6 +555,7 @@ def main() -> int:
     ap.add_argument("--eval-every", type=int, default=2)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-samples", type=int, default=None)
+    ap.add_argument("--init-ckpt-dir", default=None, help="Optional GCS dir with pretrained {method}.pt for multi-fidelity transfer")
     args = ap.parse_args()
 
     work = Path("/tmp/surrogate_work")
@@ -542,7 +606,12 @@ def main() -> int:
     results: list[ShootoutResult] = []
     extended: dict[str, Any] = {}
     for method in args.methods:
-        print(f"\n=== Training {method} ({args.epochs} epochs, bs={args.batch_size}) ===", flush=True)
+        init_ckpt: Path | None = None
+        if args.init_ckpt_dir:
+            cand = out_dir / f"init_{method}.pt"
+            if _download_single_file(f"{args.init_ckpt_dir.rstrip('/')}/{method}.pt", cand):
+                init_ckpt = cand
+        print(f"\n=== Training {method} ({args.epochs} epochs, bs={args.batch_size}, init={init_ckpt is not None}) ===", flush=True)
         model, res, ext = _train_with_full_telemetry(
             method,
             train_ds,
@@ -557,6 +626,7 @@ def main() -> int:
             gcs_out=args.gcs_out,
             val_ids=val_ids,
             eval_every=args.eval_every,
+            init_ckpt_path=init_ckpt,
         )
         results.append(res)
         extended[method] = ext
