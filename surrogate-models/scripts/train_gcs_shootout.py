@@ -68,12 +68,13 @@ def _download_gcs_dir(gcs_prefix: str, local_dir: Path) -> int:
     prefixes = [p.strip() for p in gcs_prefix.split(",") if p.strip()]
     total = 0
     for pi, pref_uri in enumerate(prefixes):
-        # Fast-path GCSFuse mount when running on Vertex AI
+        # Fast-path GCSFuse mount only for small (<500) datasets; for multi-thousand
+        # corpora, 48-thread parallel download to local NVMe avoids sequential FUSE latency!
         if pref_uri.startswith("gs://"):
             fuse_dir = Path("/gcs") / pref_uri[5:].rstrip("/")
             if fuse_dir.is_dir():
                 npz_list = sorted(fuse_dir.glob("*.npz"))
-                if npz_list:
+                if 0 < len(npz_list) <= 500:
                     print(f"[gcs-fuse] Linking {len(npz_list)} .npz episodes from {fuse_dir}", flush=True)
                     for src in npz_list:
                         dst = local_dir / f"p{pi}_{src.name}"
