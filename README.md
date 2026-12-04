@@ -5,7 +5,7 @@
 [![PyPI](https://img.shields.io/pypi/v/graphic-pic.svg)](https://pypi.org/project/graphic-pic/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](modern/pyproject.toml)
-[![NVIDIA Warp & CUDA](https://img.shields.io/badge/GPU-NVIDIA%20Warp%20%2B%20CUDA-76b900.svg)](modern/pyproject.toml)
+[![Custom CUDA C++ & Warp](https://img.shields.io/badge/GPU-Custom%20CUDA%20C%2B%2B%20%2B%20Warp-76b900.svg)](modern/pyproject.toml)
 [![Verification Tests](https://img.shields.io/badge/PIC2D%20Tests-1%2C448%20tests-0b7a0b.svg)](modern/tests/pic2d)
 
 ```bash
