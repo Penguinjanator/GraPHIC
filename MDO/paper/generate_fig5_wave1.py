@@ -92,8 +92,8 @@ def main() -> int:
     by_id = {d["design_id"]: d for d in w1_ok}
     ann = [
         ("w01_d0165", "d0165 (BN)\n22.1 mN, 2270 s\n54.5°", (-98, -22)),
-        ("w01_d0241", "d0241 (Al₂O₃)\n12.7 mN, 28 khr", (-66, 36)),
-        ("w01_d0250", "d0250 (Al₂O₃)\n11.8 mN, 100 khr", (14, -36)),
+        ("w01_d0155", "d0155 (Al₂O₃)\n14.1 mN, 45 khr", (-82, 34)),
+        ("w01_d0250", "d0250 (Al₂O₃)\n11.8 mN, 100 khr", (14, -38)),
     ]
     for cid, txt, offs in ann:
         if cid in by_id:
@@ -162,8 +162,8 @@ def main() -> int:
     # (d) Normalized 4D Steady-State Hypervolume & Peak Gains
     ax = axes[1, 1]
     metrics = ["4D Hypervolume\n(×10, norm.)", "Max Thrust\n(mN / 2)", "Max Al₂O₃ T\n(100 khr, mN)", "Max Isp\n(s / 200)"]
-    s1_al_100 = [d["objectives"]["thrust_mn"] for d in s1_ok if d["params"]["wall_eps_r"] > 7 and d["constraints"]["wall_lifetime_khr"] >= 50]
-    w1_al_100 = [d["objectives"]["thrust_mn"] for d in w1_ok if d["params"]["wall_eps_r"] > 7 and d["constraints"]["wall_lifetime_khr"] >= 50]
+    s1_al_100 = [d["objectives"]["thrust_mn"] for d in s1_ok if d["params"]["wall_eps_r"] > 7 and d["constraints"]["wall_lifetime_khr"] >= 99.9]
+    w1_al_100 = [d["objectives"]["thrust_mn"] for d in w1_ok if d["params"]["wall_eps_r"] > 7 and d["constraints"]["wall_lifetime_khr"] >= 99.9]
     v_s1 = [hv_s1 * 10.0, max(s1_T) / 2.0, max(s1_al_100), max(s1_I) / 200.0]
     v_w1 = [hv_w1 * 10.0, max(T_w1) / 2.0, max(w1_al_100), max(d["objectives"]["anode_isp_s"] for d in w1_ok) / 200.0]
     x = np.arange(len(metrics))

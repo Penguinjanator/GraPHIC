@@ -210,7 +210,7 @@ def make_fig0():
     })
     cf = _draw_thruster(
         ax_main, p_schem, annotate=True,
-        title="(a) 17D Coupled Cut-Cell CFT/HEMPT Architecture (1:1 mm Scale)",
+        title="(a) 17D-to-27D Coupled Cut-Cell CFT/HEMPT Architecture (1:1 mm Scale)",
     )
     ax_main.set_xlabel("Axial coordinate $z$ (mm)")
     ax_main.set_ylabel("Radial coordinate $r$ (mm)")
@@ -293,12 +293,21 @@ def make_fig1():
             if r.get("status") == "ok":
                 rows.append(r)
 
-    p_ids = set()
-    for pf in ["out/cft_hempt_cal32_tier1/plan.json", "out/cft_hempt_pareto125_tier1/plan.json"]:
-        pl = json.loads(open(pf).read())
-        for d in pl["designs"]:
-            if pf.endswith("pareto125_tier1/plan.json") or "pareto" in str(d.get("meta", {})).lower():
-                p_ids.add(d["design_id"])
+    # Compute the exact full 4D non-dominated Pareto front directly from all 9,986 valid runs (137 designs)
+    X_w0 = np.column_stack([
+        np.array([float(r["obj.thrust_mn"]) for r in rows]),
+        np.array([float(r["obj.anode_isp_s"]) for r in rows]),
+        -np.array([float(r["obj.theta_90_deg"]) for r in rows]),
+        -np.array([float(r["obj.wall_erosion_mm_khr"]) for r in rows]),
+    ])
+    is_par = np.ones(len(rows), dtype=bool)
+    for i in range(len(rows)):
+        if not is_par[i]:
+            continue
+        if np.any(np.all(X_w0 >= X_w0[i], axis=1) & np.any(X_w0 > X_w0[i], axis=1)):
+            is_par[i] = False
+        else:
+            is_par[np.all(X_w0 <= X_w0[i], axis=1) & np.any(X_w0 < X_w0[i], axis=1)] = False
 
     bn_ero = np.array([float(r["obj.wall_erosion_mm_khr"]) for r in rows if abs(float(r["param.wall_eps_r"]) - 4.5) < 0.5])
     al_ero = np.array([float(r["obj.wall_erosion_mm_khr"]) for r in rows if abs(float(r["param.wall_eps_r"]) - 9.8) < 0.5])
@@ -307,7 +316,6 @@ def make_fig1():
     T_w0 = np.array([float(r["obj.thrust_mn"]) for r in rows])
     Isp_w0 = np.array([float(r["obj.anode_isp_s"]) for r in rows])
     Ltot = np.array([float(r["param.l_stage1_mm"]) + float(r["param.l_stage2_mm"]) + float(r["param.l_stage3_mm"]) for r in rows])
-    is_par = np.array([r["design_id"] in p_ids for r in rows])
 
     fig, axs = plt.subplots(2, 2, figsize=(9.6, 6.7), dpi=200)
 
@@ -336,7 +344,8 @@ def make_fig1():
     axs[1, 0].hist(Ltot, bins=lbins, density=True, alpha=0.45, color="#64748b", edgecolor="#334155", lw=0.6, label=f"All 9,986 Sobol (med {np.median(Ltot):.1f} mm)")
     axs[1, 0].hist(Ltot[is_par], bins=lbins, density=True, alpha=0.62, color="#f97316", edgecolor="#9a3412", lw=0.8, label=f"Wave 0 Pareto (med {np.median(Ltot[is_par]):.1f} mm)")
     axs[1, 0].axvline(42.0, color="#dc2626", ls="--", lw=1.2)
-    axs[1, 0].text(42.5, 0.052, "Long channels\n($L\\geq 42$ mm)\n10.4$\\times$ cut out!", fontsize=7.9, fontweight="bold", color="#b91c1c")
+    cut_ratio = float((Ltot >= 42.0).mean()) / max(float((Ltot[is_par] >= 42.0).mean()), 1e-9)
+    axs[1, 0].text(42.5, 0.052, f"Long channels\n($L\\geq 42$ mm)\n{cut_ratio:.1f}$\\times$ cut out!", fontsize=7.9, fontweight="bold", color="#b91c1c")
     axs[1, 0].set_xlabel("Total discharge channel length $L = L_1 + L_2 + L_3$ (mm)")
     axs[1, 0].set_ylabel("Probability density")
     axs[1, 0].set_title(r"(c) Short-Horizon ($0.60\ \mu$s) Channel-Length Survival Bias")
@@ -623,15 +632,15 @@ def make_fig4_verification():
     ax_c2.set_ylabel(r"Plume $\theta_{90}$ (deg)", color="#dc2626")
     ax_c2.set_ylim(58, 74)
     ax_c2.grid(False)
-    axs[1, 0].set_title("(c) Spatial & Temporal Convergence (0.33 vs. 0.25 mm: 2.2%)")
+    axs[1, 0].set_title("(c) Spatial & Temporal Convergence (0.33 vs. 0.25 mm: 0.16%)")
     for bi, tv in zip(b_c, c_T):
         axs[1, 0].text(bi.get_x() + bi.get_width() / 2, tv + 0.07, f"{tv:.2f}", ha="center", va="bottom", fontsize=7.4, fontweight="bold")
 
-    # (d) Brackbill-Forslund c=1.0 + wr=8 Ringing Cure & 16.19 mN Sleeper Recovery
+    # (d) Brackbill-Forslund c=1.0 + wr=8 Ringing Cure & Sleeper Recovery
     cure_curves = [
-        ("cure_d0610_c100_wr8", "w00_d0610 ($c=1.0$, wr=8): 16.19 mN, 1121 s!", "#15803d", "-", 2.3),
-        ("cure_d2239_c100_wr8", r"w00_d2239 ($c=1.0$, wr=8): 2.40 mN (clean $\phi$)", "#2563eb", "-", 1.9),
-        ("cure_d2239_c085_wr8", "w00_d2239 ($c=0.85$, wr=8): 2.41 mN (0.4% diff)", "#f97316", "--", 1.7),
+        ("cure_d0610_c100_wr8", "w00_d0610 ($c=1.0$, wr=8): 12.53 mN avg (16.19 @ 8 $\\mu$s)", "#15803d", "-", 2.3),
+        ("cure_d2239_c100_wr8", r"w00_d2239 ($c=1.0$, wr=8): 2.15 mN avg (2.40 @ 8 $\mu$s)", "#2563eb", "-", 1.9),
+        ("cure_d2239_c085_wr8", "w00_d2239 ($c=0.85$, wr=8): 2.20 mN avg (2.41 @ 8 $\\mu$s)", "#f97316", "--", 1.7),
     ]
     for cid, lbl, col, ls, lw in cure_curves:
         fp = Path(f"out/cft_hempt_conv_study/results/{cid}.json")

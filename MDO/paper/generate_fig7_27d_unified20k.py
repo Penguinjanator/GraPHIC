@@ -15,14 +15,30 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def main() -> int:
+    def _is_w2_clean(d: dict) -> bool:
+        if d.get("status") != "ok":
+            return False
+        if float(d.get("constraints", {}).get("anode_efficiency_pct", 0.0)) > 45.0:
+            return False
+        va = float(d["params"]["v_anode_v"])
+        tr = d.get("diagnostics", {}).get("trajectory") or []
+        pmax = max((float(x.get("phi_max_v", 0.0)) for x in tr), default=0.0)
+        pmin = min((float(x.get("phi_min_v", 0.0)) for x in tr), default=0.0)
+        return (pmax <= max(1800.0, 2.5 * va)) and (pmin >= -400.0)
+
     w1_ok = [
         d for d in (json.load(open(p)) for p in sorted(glob.glob(str(REPO_ROOT / "out/cft_hempt_w1_256_tier1/results/*.json"))))
         if d.get("status") == "ok" and d["constraints"]["anode_efficiency_pct"] <= 45.0
     ]
-    w2_ok = [
-        d for d in (json.load(open(p)) for p in sorted(glob.glob(str(REPO_ROOT / "out/cft_hempt_27d_w2_256_tier1/results/*.json"))))
-        if d.get("status") == "ok" and d["constraints"]["anode_efficiency_pct"] <= 45.0
-    ]
+    w2_by_id: dict[str, dict] = {}
+    for p in sorted(glob.glob(str(REPO_ROOT / "out/cft_hempt_27d_w2_256_tier1/results/*.json"))):
+        d = json.load(open(p))
+        w2_by_id[str(d["design_id"])] = d
+    for p in sorted(glob.glob(str(REPO_ROOT / "out/cft_hempt_27d_w2_rescue_dt35/results/*.json"))):
+        d = json.load(open(p))
+        if d.get("status") == "ok":
+            w2_by_id[str(d["design_id"])] = d
+    w2_ok = [d for d in w2_by_id.values() if _is_w2_clean(d)]
     s10k = json.load(open(REPO_ROOT / "out/surrogate_w0_9986/shootout_results.json"))
     s20k = json.load(open(REPO_ROOT / "out/surrogate_unified_20k/shootout_results.json"))
 
