@@ -24,6 +24,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon, Rectangle
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
@@ -56,15 +57,37 @@ def _mirror_rz(r: np.ndarray, field: np.ndarray) -> tuple[np.ndarray, np.ndarray
     return r_full, f_full
 
 
+def _add_matched_colorbar(
+    fig: plt.Figure,
+    mappable,
+    ax: plt.Axes,
+    *,
+    size: float | str = 0.13,
+    pad: float = 0.06,
+    orientation: str = "vertical",
+):
+    """Attach a colorbar whose length exactly matches an equal-aspect axes box."""
+    divider = make_axes_locatable(ax)
+    loc = "right" if orientation == "vertical" else "bottom"
+    cax = divider.append_axes(loc, size=size, pad=pad)
+    return fig.colorbar(mappable, cax=cax, orientation=orientation)
+
+
 def build_fig10_nstar_git() -> None:
     g1 = np.load(H100_DIR / "g1_nstar_git_optics_h100" / "g1_git_optics_h100.npz")
     g2 = np.load(H100_DIR / "g2_nstar_git_discharge_h100" / "g2_git_discharge_h100.npz")
 
-    fig, axes = plt.subplots(2, 2, figsize=(12.2, 7.6), dpi=240)
-    fig.subplots_adjust(left=0.068, right=0.955, top=0.945, bottom=0.075, wspace=0.25, hspace=0.31)
+    # Asymmetric 2-row GridSpec tailored to exact 1:1 physical aspects:
+    #   (a) Ion optics: 8.05 x 2.22 mm (3.63:1 wide)
+    #   (c) 30 cm chamber: 16.9 x 33.0 cm (0.512:1 tall)
+    fig = plt.figure(figsize=(12.2, 8.2), dpi=240)
+    gs_top_l = fig.add_gridspec(1, 1, left=0.062, right=0.585, top=0.950, bottom=0.725)
+    gs_top_r = fig.add_gridspec(1, 1, left=0.675, right=0.945, top=0.950, bottom=0.725)
+    gs_bot_l = fig.add_gridspec(1, 1, left=0.062, right=0.285, top=0.592, bottom=0.065)
+    gs_bot_r = fig.add_gridspec(1, 1, left=0.395, right=0.975, top=0.592, bottom=0.065)
 
     # ---- (a) NSTAR Ion Optics Full Mirrored Cross-Section ----
-    ax = axes[0, 0]
+    ax = fig.add_subplot(gs_top_l[0, 0])
     r1 = g1["r_mm"]
     z1 = g1["z_mm"]
     ni_fast_raw = g1["n_i_fast_m3"].copy()
@@ -100,25 +123,27 @@ def build_fig10_nstar_git() -> None:
             h = r1_e - r0
             ax.add_patch(Rectangle((z0, y0), dz, h, facecolor=lbl_c, edgecolor="#0f172a", hatch="////", lw=0.8, zorder=5))
 
-    ax.text(1.52, 0.0, "Meniscus", color="#fef08a", fontsize=7.0, fontweight="bold", ha="center", va="center",
-            bbox=dict(boxstyle="round,pad=0.15", facecolor="#0f172a", edgecolor="none", alpha=0.70), zorder=6)
-    ax.text(1.18, 0.99, "Screen\n+1.1 kV", color="white", fontsize=6.3, fontweight="bold", ha="right", va="center",
-            bbox=dict(boxstyle="round,pad=0.12", facecolor="#0f172a", edgecolor="none", alpha=0.65), zorder=6)
-    ax.text(3.16, 0.85, "Accel\n-180 V", color="white", fontsize=6.3, fontweight="bold", ha="left", va="center",
-            bbox=dict(boxstyle="round,pad=0.12", facecolor="#0f172a", edgecolor="none", alpha=0.65), zorder=6)
-    ax.text(5.4, -0.78, "CEX slow-ion\ncloud (dashed)", color="#67e8f9", fontsize=6.8, fontweight="bold", ha="center",
-            bbox=dict(boxstyle="round,pad=0.18", facecolor="#0f172a", edgecolor="#22d3ee", alpha=0.78, lw=0.6), zorder=6)
+    ax.text(1.52, 0.0, "Meniscus", color="#fef08a", fontsize=6.6, fontweight="bold", ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.14", facecolor="#0f172a", edgecolor="none", alpha=0.72), zorder=6)
+    ax.text(1.18, 0.78, "Screen\n+1.1 kV", color="white", fontsize=6.0, fontweight="bold", ha="right", va="center",
+            bbox=dict(boxstyle="round,pad=0.11", facecolor="#0f172a", edgecolor="none", alpha=0.68), zorder=6)
+    ax.text(3.16, 0.76, "Accel\n-180 V", color="white", fontsize=6.0, fontweight="bold", ha="left", va="center",
+            bbox=dict(boxstyle="round,pad=0.11", facecolor="#0f172a", edgecolor="none", alpha=0.68), zorder=6)
+    ax.text(5.55, -0.74, "CEX slow-ion\ncloud (dashed)", color="#67e8f9", fontsize=6.3, fontweight="bold", ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.15", facecolor="#0f172a", edgecolor="#22d3ee", alpha=0.80, lw=0.6), zorder=6)
 
-    cb = fig.colorbar(im, ax=ax, pad=0.02, fraction=0.046)
-    cb.set_label(r"Fast Xe$^+$ $\log_{10}(n_i/\mathrm{m}^{-3})$", fontsize=7.8)
     ax.set_xlim(0.0, float(z1[-1]))
     ax.set_ylim(-float(r1[-1]), float(r1[-1]))
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_anchor("W")
     ax.set_xlabel("Axial position $z$ (mm)")
     ax.set_ylabel("Radial position $r$ (mm)")
     ax.set_title("(a) NSTAR Ion Optics Cross-Section & CEX Cloud (H100)")
+    cb = _add_matched_colorbar(fig, im, ax, size=0.13, pad=0.06)
+    cb.set_label(r"Fast Xe$^+$ $\log_{10}(n_i/\mathrm{m}^{-3})$", fontsize=7.5)
 
     # ---- (b) NSTAR Ion Optics Centerline Potential & Beam-Core Exhaust Speed ----
-    ax = axes[0, 1]
+    ax = fig.add_subplot(gs_top_r[0, 0])
     ax2 = ax.twinx()
     # Beam-core density-weighted radial mean axial speed (eliminates r=0 zero-volume sampling dropouts!)
     core = r1 <= 0.40
@@ -136,18 +161,18 @@ def build_fig10_nstar_git() -> None:
     ax2.scatter([z1[j_min]], [g1["axis_phi_v"][j_min]], color="#dc2626", s=30, zorder=6)
     ax2.annotate(
         f"Saddle: {g1['axis_phi_v'][j_min]:.1f} V\n(backstreaming blocked)",
-        xy=(z1[j_min], g1["axis_phi_v"][j_min]), xytext=(4.25, -145.0),
-        fontsize=7.0, color="#991b1b", fontweight="bold",
+        xy=(z1[j_min], g1["axis_phi_v"][j_min]), xytext=(4.05, -165.0),
+        fontsize=6.4, color="#991b1b", fontweight="bold",
         arrowprops=dict(arrowstyle="->", color="#dc2626", lw=0.9),
     )
     ax.text(
-        0.97, 0.38,
+        0.97, 0.37,
         "H100 (38.3 s · 15.9× vs. 24c CPU)\n"
         "Direct imp.: 0.0000%\n"
         "Mo barrel erosion: 0.0138 mm/khr\n"
         "(NASA 8.2 khr LDT: ~0.019)",
-        transform=ax.transAxes, ha="right", va="center", fontsize=6.9,
-        bbox=dict(boxstyle="round,pad=0.28", facecolor="#f8fafc", edgecolor="#94a3b8", lw=0.7),
+        transform=ax.transAxes, ha="right", va="center", fontsize=6.0,
+        bbox=dict(boxstyle="round,pad=0.20", facecolor="#f8fafc", edgecolor="#94a3b8", lw=0.7),
     )
     ax.set_xlim(0.0, float(z1[-1]))
     ax.set_ylim(-1.0, 46.0)
@@ -160,10 +185,10 @@ def build_fig10_nstar_git() -> None:
     ax.grid(True, alpha=0.3)
     ax.set_title("(b) Optics Acceleration, Saddle Barrier & CEX Erosion")
     lines_b = [l1, l2]
-    ax.legend(lines_b, [ln.get_label() for ln in lines_b], loc="center right", bbox_to_anchor=(0.98, 0.68), framealpha=0.92)
+    ax.legend(lines_b, [ln.get_label() for ln in lines_b], loc="center right", bbox_to_anchor=(0.98, 0.72), fontsize=6.1, framealpha=0.94)
 
     # ---- (c) Unscaled 30 cm NSTAR Ring-Cusp Discharge Chamber Cross-Section ----
-    ax = axes[1, 0]
+    ax = fig.add_subplot(gs_bot_l[0, 0])
     r2_cm = g2["r_mm"] * 0.1
     z2_cm = g2["z_mm"] * 0.1
     ne2 = np.log10(np.maximum(g2["n_e_m3"], 1.0e13))
@@ -184,25 +209,27 @@ def build_fig10_nstar_git() -> None:
             ax.text(zm, y0 + 0.7, pol, color="#0f172a", fontsize=6.3, fontweight="bold", ha="center", va="center", zorder=7)
     # Hollow cathode orifice at z=0, r=0
     ax.add_patch(Rectangle((-0.6, -1.3), 1.2, 2.6, facecolor="#cbd5e1", edgecolor="#0f172a", hatch="////", lw=0.8, zorder=6))
-    ax.text(1.0, 0.0, "Cathode", color="white", fontsize=6.8, fontweight="bold", ha="left", va="center",
-            bbox=dict(boxstyle="round,pad=0.14", facecolor="#0f172a", edgecolor="none", alpha=0.65), zorder=7)
+    ax.text(1.0, 0.0, "Cathode", color="white", fontsize=6.3, fontweight="bold", ha="left", va="center",
+            bbox=dict(boxstyle="round,pad=0.12", facecolor="#0f172a", edgecolor="none", alpha=0.70), zorder=7)
     ax.axvline(16.0, color="#0f172a", lw=1.8, ls="--")
-    ax.text(15.6, -12.6, "Screen Grid", color="white", fontsize=6.8, fontweight="bold", ha="right",
-            bbox=dict(boxstyle="round,pad=0.14", facecolor="#0f172a", edgecolor="none", alpha=0.65), zorder=7)
-    ax.text(8.0, 0.0, "Field-free magnetic bucket\n(|B| = 0.97 mT; cusps 175–180 mT)",
-            color="#fef9c3", fontsize=6.8, fontweight="bold", ha="center", va="center",
-            bbox=dict(boxstyle="round,pad=0.2", facecolor="#0f172a", edgecolor="#f59e0b", alpha=0.72, lw=0.6), zorder=7)
+    ax.text(15.5, -12.6, "Screen Grid", color="white", fontsize=6.4, fontweight="bold", ha="right",
+            bbox=dict(boxstyle="round,pad=0.13", facecolor="#0f172a", edgecolor="none", alpha=0.70), zorder=7)
+    ax.text(8.2, 5.2, "Field-free bucket\n|B| = 0.97 mT\n(cusps 175–180 mT)",
+            color="#fef9c3", fontsize=6.3, fontweight="bold", ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.18", facecolor="#0f172a", edgecolor="#f59e0b", alpha=0.78, lw=0.6), zorder=7)
 
-    cb2 = fig.colorbar(im2, ax=ax, pad=0.02, fraction=0.046)
-    cb2.set_label(r"$\log_{10}(n_e/\mathrm{m}^{-3})$", fontsize=7.8)
     ax.set_xlim(-0.6, 16.3)
     ax.set_ylim(-16.5, 16.5)
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_anchor("W")
     ax.set_xlabel("Axial position $z$ (cm)")
     ax.set_ylabel("Radial position $r$ (cm)")
-    ax.set_title(r"(c) Unscaled 30 cm NSTAR Ring-Cusp Chamber ($\nabla\cdot\mathbf{B}=6.9\times 10^{-17}$)")
+    ax.set_title("(c) 30 cm NSTAR Ring-Cusp Chamber\n" + r"($\nabla\cdot\mathbf{B}=6.9\times 10^{-17}$)", fontsize=9.1, pad=6)
+    cb2 = _add_matched_colorbar(fig, im2, ax, size=0.13, pad=0.06)
+    cb2.set_label(r"$\log_{10}(n_e/\mathrm{m}^{-3})$", fontsize=7.8)
 
     # ---- (d) NSTAR Chamber Radial Beam Profile & Doubly-Charged Ratio ----
-    ax = axes[1, 1]
+    ax = fig.add_subplot(gs_bot_r[0, 0])
     j_beam = g2["j_beam_r"]
     j_norm = j_beam / max(float(np.max(j_beam)), 1e-12)
     b_mag_axis_mt = np.hypot(g2["b_r_t"][0, :], g2["b_z_t"][0, :]) * 1e3
@@ -221,7 +248,7 @@ def build_fig10_nstar_git() -> None:
     ins.set_ylabel("$|B|$ (mT)", fontsize=6.6, labelpad=1)
     ins.tick_params(labelsize=6.2)
     ins.grid(True, alpha=0.3)
-    ins.legend(fontsize=6.0, loc="upper center", framealpha=0.9)
+    ins.legend(fontsize=6.0, loc="upper left", framealpha=0.9)
     ins.set_title("3-Ring Cusp $|B|$ Profile", fontsize=6.8, pad=2)
 
     ax.text(
@@ -254,13 +281,18 @@ def build_fig11_penning_nozzle_electrospray() -> None:
     e4 = np.load(H100_DIR / "e4_electrospray_p3m_h100" / "e4_electrospray_p3m_h100.npz")
     e4_pm = np.load(H100_DIR / "e4_electrospray_pm_only_h100" / "e4_electrospray_pm_only_h100.npz")
 
-    fig, axes = plt.subplots(3, 2, figsize=(12.2, 11.0), dpi=240)
-    fig.subplots_adjust(left=0.068, right=0.955, top=0.960, bottom=0.052, wspace=0.25, hspace=0.34)
+    # Left column sized cleanly for exact 1:1 physical aspects:
+    #   (a) Penning: 5.0 x 5.0 cm (1.00:1)
+    #   (c) Magnetic nozzle: 16.6 x 16.0 cm (1.04:1)
+    #   (e) Electrospray: 600 x 500 um (1.20:1)
+    fig = plt.figure(figsize=(12.2, 11.2), dpi=240)
+    gs_left = fig.add_gridspec(3, 1, left=0.062, right=0.395, top=0.960, bottom=0.048, hspace=0.33)
+    gs_right = fig.add_gridspec(3, 1, left=0.475, right=0.945, top=0.960, bottom=0.048, hspace=0.33)
 
     # =========================================================================
     # ROW 1: LANDMARK 2D PENNING CROSSED-FIELD SPOKE
     # =========================================================================
-    ax = axes[0, 0]
+    ax = fig.add_subplot(gs_left[0, 0])
     x_cm = p6["x_cm"]
     y_cm = p6["y_cm"]
     ni_p6 = p6["n_i_m3"] * 1e-16
@@ -268,24 +300,25 @@ def build_fig11_penning_nozzle_electrospray() -> None:
 
     im = ax.pcolormesh(x_cm, y_cm, ni_p6.T, cmap="inferno", vmin=0.0, vmax=float(np.percentile(ni_p6, 99.6)), shading="auto")
     ax.contour(x_cm, y_cm, phi_p6.T, levels=7, colors="#e0f2fe", linewidths=0.7, alpha=0.78)
-    ax.set_aspect("equal")
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_anchor("W")
     # Grounded metallic border highlight
     for sp in ax.spines.values():
         sp.set_edgecolor("#0f172a")
         sp.set_linewidth(1.8)
-    cb = fig.colorbar(im, ax=ax, pad=0.02, fraction=0.046)
+    cb = _add_matched_colorbar(fig, im, ax, size=0.13, pad=0.06)
     cb.set_label(r"$n_i$ ($10^{16}\,\mathrm{m}^{-3}$)", fontsize=7.8)
     ax.text(
         0.03, 0.96,
         "Grounded 5×5 cm cavity ($\\phi=0$ V)\n$B_z = 10$ mT · 7.39M live p",
-        transform=ax.transAxes, va="top", ha="left", color="white", fontsize=6.9, fontweight="bold",
-        bbox=dict(boxstyle="round,pad=0.2", facecolor="#0f172a", edgecolor="#94a3b8", alpha=0.75, lw=0.6),
+        transform=ax.transAxes, va="top", ha="left", color="white", fontsize=6.6, fontweight="bold",
+        bbox=dict(boxstyle="round,pad=0.18", facecolor="#0f172a", edgecolor="#94a3b8", alpha=0.75, lw=0.6),
     )
     ax.set_xlabel("$x$ (cm)")
     ax.set_ylabel("$y$ (cm)")
-    ax.set_title("(a) LANDMARK 2D Penning Cross-Section $n_i(x,y)$ & $\\phi$ Contours")
+    ax.set_title("(a) LANDMARK 2D Penning $n_i(x,y)$ & $\\phi$ Contours", fontsize=9.2)
 
-    ax = axes[0, 1]
+    ax = fig.add_subplot(gs_right[0, 0])
     t_us = p6["t_us"]
     m1_amp = p6["m1_amp"]
     m2_amp = p6["m2_amp"]
@@ -325,7 +358,7 @@ def build_fig11_penning_nozzle_electrospray() -> None:
     # =========================================================================
     # ROW 2: AXISYMMETRIC MAGNETIC NOZZLE / HELICON PLUME & DETACHMENT
     # =========================================================================
-    ax = axes[1, 0]
+    ax = fig.add_subplot(gs_left[1, 0])
     rm_cm = m1["r_mm"] * 0.1
     zm_cm = m1["z_mm"] * 0.1
     viz_m = np.maximum(m1["v_iz_kms"], 0.0).copy()
@@ -353,20 +386,22 @@ def build_fig11_penning_nozzle_electrospray() -> None:
     ax.text(0.8, 3.05, "Solenoid\n30 mT", color="white", fontsize=6.4, fontweight="bold", ha="left", va="center",
             bbox=dict(boxstyle="round,pad=0.14", facecolor="#78350f", edgecolor="none", alpha=0.85), zorder=7)
     ax.text(
-        0.97, 0.06,
-        "White dashed: B-flux ($\\theta_B = 52.0^\\circ$)\nAmber arrows: Ar$^+$ streamlines ($\\theta_i = 46.4^\\circ$)\nInward detachment: $\\Delta\\theta = +5.56^\\circ$",
-        transform=ax.transAxes, ha="right", va="bottom", color="white", fontsize=6.6, fontweight="bold",
-        bbox=dict(boxstyle="round,pad=0.2", facecolor="#0f172a", edgecolor="#fbbf24", alpha=0.82, lw=0.7), zorder=7,
+        0.97, 0.04,
+        "White dashed: B-flux ($\\theta_B = 52.0^\\circ$)\nAmber arrows: Ar$^+$ ($\\theta_i = 46.4^\\circ$)\nInward detach.: $\\Delta\\theta = +5.56^\\circ$",
+        transform=ax.transAxes, ha="right", va="bottom", color="white", fontsize=6.1, fontweight="bold",
+        bbox=dict(boxstyle="round,pad=0.18", facecolor="#0f172a", edgecolor="#fbbf24", alpha=0.84, lw=0.7), zorder=7,
     )
-    cb_m = fig.colorbar(im_m, ax=ax, pad=0.02, fraction=0.046)
-    cb_m.set_label(r"Ar$^+$ $v_{iz}$ (km/s)", fontsize=7.8)
     ax.set_xlim(-0.6, float(zm_cm[-1]))
     ax.set_ylim(-float(rm_cm[-1]), float(rm_cm[-1]))
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_anchor("W")
     ax.set_xlabel("Axial position $z$ (cm)")
     ax.set_ylabel("Radial position $r$ (cm)")
-    ax.set_title(r"(c) Magnetic Nozzle Cross-Section: $v_{iz}(r,z)$, $\psi$ & Detachment")
+    ax.set_title(r"(c) Magnetic Nozzle: $v_{iz}(r,z)$, $\psi$ & Detachment", fontsize=9.2)
+    cb_m = _add_matched_colorbar(fig, im_m, ax, size=0.13, pad=0.06)
+    cb_m.set_label(r"Ar$^+$ $v_{iz}$ (km/s)", fontsize=7.8)
 
-    ax = axes[1, 1]
+    ax = fig.add_subplot(gs_right[1, 0])
     z_cl = m1["cl_z_mm"] * 0.1
     ax2 = ax.twinx()
     l1, = ax.plot(z_cl, m1["cl_mach"], color="#1d4ed8", lw=2.0, label=r"Ion Mach $M(z)$ ($1.22 \to 3.23$ pk)")
@@ -398,7 +433,7 @@ def build_fig11_penning_nozzle_electrospray() -> None:
     # =========================================================================
     # ROW 3: ELECTROSPRAY / ILIS HYBRID GPU P3M + PM-ONLY ABLATION + ToF
     # =========================================================================
-    ax = axes[2, 0]
+    ax = fig.add_subplot(gs_left[2, 0])
     re_um = e4["r_um"]
     ze_um = e4["z_um_grid"]
     phi_e = e4["phi_v"]
@@ -432,30 +467,32 @@ def build_fig11_penning_nozzle_electrospray() -> None:
         y0 = 125.0 if sign > 0 else -250.0
         ax.add_patch(Rectangle((230.0, y0), 30.0, 125.0, facecolor="#64748b", edgecolor="#0f172a", hatch="////", lw=0.9, zorder=6))
 
-    ax.text(220.0, 190.0, "Extractor\n0 V", color="#0f172a", fontsize=6.4, fontweight="bold", ha="right", va="center",
-            bbox=dict(boxstyle="round,pad=0.14", facecolor="white", edgecolor="#64748b", alpha=0.88, lw=0.6), zorder=7)
-    ax.text(28.0, 0.0, "+1.5 kV", color="#0f172a", fontsize=6.1, fontweight="bold", ha="center", va="center",
-            bbox=dict(boxstyle="round,pad=0.10", facecolor="#fef3c7", edgecolor="#b45309", alpha=0.92, lw=0.5), zorder=7)
+    ax.text(220.0, 190.0, "Extractor\n0 V", color="#0f172a", fontsize=6.1, fontweight="bold", ha="right", va="center",
+            bbox=dict(boxstyle="round,pad=0.12", facecolor="white", edgecolor="#64748b", alpha=0.88, lw=0.6), zorder=7)
+    ax.text(38.0, 0.0, "+1.5 kV", color="#0f172a", fontsize=5.6, fontweight="bold", ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.08", facecolor="#fef3c7", edgecolor="#b45309", alpha=0.92, lw=0.5), zorder=7)
     ax.text(
         0.98, 0.96,
-        r"UPPER ($+r$): Full Hybrid GPU P3M" + "\n" + r"$\theta_{95} = 20.24^\circ$ (EMI$^+$ cyan, Dimer gold, Trimer purple)",
-        transform=ax.transAxes, ha="right", va="top", fontsize=6.4, fontweight="bold", color="#0c4a6e",
-        bbox=dict(boxstyle="round,pad=0.18", facecolor="#f0f9ff", edgecolor="#0284c7", lw=0.7), zorder=7,
+        r"UPPER ($+r$): Full Hybrid GPU P3M" + "\n" + r"$\theta_{95} = 20.24^\circ$ (EMI$^+$, Dimer, Trimer)",
+        transform=ax.transAxes, ha="right", va="top", fontsize=6.0, fontweight="bold", color="#0c4a6e",
+        bbox=dict(boxstyle="round,pad=0.16", facecolor="#f0f9ff", edgecolor="#0284c7", lw=0.7), zorder=7,
     )
     ax.text(
         0.98, 0.04,
-        r"LOWER ($-r$): PM-Only Ablation (no 3D PP)" + "\n" + r"$\theta_{95} = 3.06^\circ$ (6.61$\times$ under-predicted!)",
-        transform=ax.transAxes, ha="right", va="bottom", fontsize=6.4, fontweight="bold", color="#991b1b",
-        bbox=dict(boxstyle="round,pad=0.18", facecolor="#fef2f2", edgecolor="#dc2626", lw=0.7), zorder=7,
+        r"LOWER ($-r$): PM-Only (no 3D PP)" + "\n" + r"$\theta_{95} = 3.06^\circ$ (6.61$\times$ under-predicted!)",
+        transform=ax.transAxes, ha="right", va="bottom", fontsize=6.0, fontweight="bold", color="#991b1b",
+        bbox=dict(boxstyle="round,pad=0.16", facecolor="#fef2f2", edgecolor="#dc2626", lw=0.7), zorder=7,
     )
     ax.set_xlim(0.0, 600.0)
     ax.set_ylim(-250.0, 250.0)
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_anchor("W")
     ax.set_xlabel(r"Axial position $z$ ($\mu$m)")
     ax.set_ylabel(r"Radial position $r$ ($\mu$m)")
-    ax.set_title("(e) Electrospray Cross-Section: Full P3M ($+r$) vs. PM-Only ($-r$)")
+    ax.set_title("(e) Electrospray: Full P3M ($+r$) vs. PM-Only ($-r$)", fontsize=9.2)
 
     # ---- (f) Real H100 Synthetic 0.50 m ToF Mass Spectrum ----
-    ax = axes[2, 1]
+    ax = fig.add_subplot(gs_right[2, 0])
     t_tof = e4["t_tof_us"]
     i_tof = e4["i_norm"]
     ax.plot(t_tof, i_tof, color="#0284c7", lw=2.1, label=r"H100 Full P3M ToF ($I_{\mathrm{sp}} = 2{,}885$ s, $\eta_p = 0.865$)")

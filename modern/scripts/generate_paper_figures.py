@@ -13,6 +13,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 import numpy as np
 
 
@@ -46,6 +47,22 @@ def _save(fig: plt.Figure, stem: str) -> None:
     fig.savefig(FIG_DIR / f"{stem}.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
     print(f"[fig] wrote {FIG_DIR / (stem + '.pdf')} and .png")
+
+
+def _add_matched_colorbar(
+    fig: plt.Figure,
+    mappable,
+    ax: plt.Axes,
+    *,
+    size: float | str = 0.13,
+    pad: float = 0.06,
+    orientation: str = "vertical",
+):
+    """Attach a colorbar whose length exactly matches an equal-aspect axes box."""
+    divider = make_axes_locatable(ax)
+    loc = "right" if orientation == "vertical" else "bottom"
+    cax = divider.append_axes(loc, size=size, pad=pad)
+    return fig.colorbar(mappable, cax=cax, orientation=orientation)
 
 
 def make_fig1_energy_conservation() -> None:
@@ -302,7 +319,7 @@ def make_fig5_3d3v_spokes() -> None:
     tu = np.array([h["time_ns"] for h in hu], dtype=float)
 
     fig, (ax1, ax2, ax3) = plt.subplots(
-        1, 3, figsize=(12.2, 3.85), gridspec_kw={"width_ratios": [1.05, 1.15, 1.05]}
+        1, 3, figsize=(12.8, 3.10), gridspec_kw={"width_ratios": [1.0, 1.84, 1.0]}
     )
 
     # Panel (a): Modal electrostatic energy W_m(t) growth (Cusp m=0..4 + Uniform W_{m>=1})
@@ -330,9 +347,6 @@ def make_fig5_3d3v_spokes() -> None:
     bz = np.asarray(zc["b_z_t"], dtype=float)
     Z, R = np.meshgrid(z_mm, r_mm)
     im = ax2.pcolormesh(Z, R, e_th_kv, shading="auto", cmap="inferno", vmin=0.0, vmax=np.percentile(e_th_kv, 98.5))
-    cbar = fig.colorbar(im, ax=ax2, pad=0.02, fraction=0.048)
-    cbar.set_label(r"$E_{\theta,\mathrm{rms}}$ (kV/m)", fontsize=8.2)
-    cbar.ax.tick_params(labelsize=7.5)
     # Overlay cusp magnetic field streamlines
     ax2.streamplot(
         z_mm, r_mm, bz, br, color="#e6f2ff", linewidth=0.75, density=0.9, arrowsize=0.65
@@ -342,7 +356,11 @@ def make_fig5_3d3v_spokes() -> None:
     ax2.set_title(r"(b) Cusp $E_{\theta,\mathrm{rms}}(r,z)$ & $\mathbf{B}$-Lines")
     ax2.set_xlim(z_mm[0], z_mm[-1])
     ax2.set_ylim(r_mm[0], r_mm[-1])
+    ax2.set_aspect("equal", adjustable="box")
     ax2.grid(False)
+    cbar = _add_matched_colorbar(fig, im, ax2, size=0.13, pad=0.07)
+    cbar.set_label(r"$E_{\theta,\mathrm{rms}}$ (kV/m)", fontsize=8.2)
+    cbar.ax.tick_params(labelsize=7.5)
 
     # Panel (c): Emergent 3D3V alpha_eff(t) vs 2D local ECDI alpha_ecdi(t)
     ae_c = np.array([max(float(h["alpha_eff_mean"]), 1e-6) for h in hc], dtype=float)
@@ -536,7 +554,30 @@ def make_fig7_2d_thruster_fields() -> None:
         ("Diverging $+8.1^\\circ$ Al$_2$O$_3$", json.loads(diverg_p.read_text(encoding="utf-8"))),
     ]
 
-    fig, axes = plt.subplots(2, 3, figsize=(12.2, 5.2), sharex=True, sharey=True)
+    geom0 = snaps[0][1]["geometry"]
+    z0_max = float(np.asarray(geom0["z_mm"], dtype=float)[-1])
+    r0_outer = float(np.asarray(geom0["r_mm"], dtype=float)[-1])
+    aspect_wh = z0_max / max(2.0 * r0_outer, 1e-12)
+
+    # Size figure height to match exact 1:1 physical aspect of all 6 panels with zero wasted slack
+    fig_w = 12.6
+    left_m, right_m, top_m, bottom_m = 0.075, 0.988, 0.925, 0.195
+    wspace, hspace = 0.08, 0.11
+    col_w = fig_w * (right_m - left_m) / (3.0 + 2.0 * wspace)
+    row_h = col_w / aspect_wh
+    fig_h = (row_h * (2.0 + hspace)) / (top_m - bottom_m)
+
+    fig = plt.figure(figsize=(fig_w, fig_h))
+    gs_plots = fig.add_gridspec(
+        2, 3, left=left_m, right=right_m, top=top_m, bottom=bottom_m, wspace=wspace, hspace=hspace
+    )
+    gs_cb = fig.add_gridspec(
+        1, 3, left=left_m, right=right_m, top=0.088, bottom=0.052, wspace=wspace
+    )
+    axes = np.empty((2, 3), dtype=object)
+    for r_i in range(2):
+        for c_i in range(3):
+            axes[r_i, c_i] = fig.add_subplot(gs_plots[r_i, c_i])
 
     def mirror(arr: np.ndarray) -> np.ndarray:
         # arr shape (nr, nz) with r[0] == 0 -> mirrored (-r[-1..1], 0, r[1..])
@@ -602,16 +643,21 @@ def make_fig7_2d_thruster_fields() -> None:
 
             ax.set_xlim(0.0, float(z_mm[-1]))
             ax.set_ylim(-r_outer, r_outer)
+            ax.set_aspect("equal", adjustable="box")
             ax.grid(False)
             if row_idx == 0:
                 ax.set_title(ctitle, fontsize=9.6, pad=6)
+                ax.tick_params(labelbottom=False)
             if row_idx == 1:
                 ax.set_xlabel("Axial position $z$ (mm)", fontsize=8.5)
             if col_idx == 0:
                 ax.set_ylabel(f"{row_title}\n$r$ (mm)", fontsize=8.2)
-            # Per-column colorbar below bottom row
+            else:
+                ax.tick_params(labelleft=False)
+            # Per-column horizontal colorbar aligned flush below bottom row
             if row_idx == 1:
-                cbar = fig.colorbar(im, ax=axes[:, col_idx], orientation="horizontal", fraction=0.06, pad=0.14, aspect=26)
+                cax = fig.add_subplot(gs_cb[0, col_idx])
+                cbar = fig.colorbar(im, cax=cax, orientation="horizontal")
                 cbar.ax.tick_params(labelsize=7.6)
 
     _save(fig, "fig7_2d_thruster_fields")
@@ -636,7 +682,9 @@ def make_fig8_charoy2019_hall() -> None:
     te_x = np.asarray(z["te_x"], dtype=float)
     vix_x = np.asarray(z["vix_x"], dtype=float) * 1e-3
 
-    fig, axes = plt.subplots(2, 2, figsize=(11.4, 6.2))
+    fig, axes = plt.subplots(
+        2, 2, figsize=(11.8, 6.0), gridspec_kw={"height_ratios": [1.0, 1.04]}
+    )
 
     # Panel (a): 2D azimuthal ECDI wave field E_y(x, y)
     ax = axes[0, 0]
@@ -644,11 +692,14 @@ def make_fig8_charoy2019_hall() -> None:
     im_ey = ax.pcolormesh(X, Y, ey_kv, shading="auto", cmap="coolwarm", vmin=-vmax_ey, vmax=vmax_ey)
     ax.axvline(0.75, color="#111111", lw=1.1, ls="--", alpha=0.8)
     ax.text(0.79, 1.13, r"$x_{B_{\max}}$", fontsize=8.0, fontweight="bold", color="#111111")
+    ax.set_xlim(float(x_cm[0]), float(x_cm[-1]))
+    ax.set_ylim(float(y_cm[0]), float(y_cm[-1]))
+    ax.set_aspect("equal", adjustable="box")
     ax.set_ylabel("Azimuthal $y$ (cm)")
     ax.set_xlabel("Axial $x$ (cm)")
     ax.set_title(r"(a) Azimuthal ECDI Wave Field $E_y(x,y)$ at $t = 20\,\mu\mathrm{s}$ (H100)")
     ax.grid(False)
-    cb1 = fig.colorbar(im_ey, ax=ax, pad=0.02, fraction=0.048)
+    cb1 = _add_matched_colorbar(fig, im_ey, ax, size=0.14, pad=0.07)
     cb1.set_label(r"$E_y$ (kV/m)", fontsize=8.2)
     cb1.ax.tick_params(labelsize=7.5)
 
@@ -657,11 +708,14 @@ def make_fig8_charoy2019_hall() -> None:
     im_ni = ax.pcolormesh(X, Y, ni_2d, shading="auto", cmap="inferno", vmin=0.0, vmax=float(np.percentile(ni_2d, 99.5)))
     ax.axvline(0.75, color="#ffffff", lw=1.1, ls="--", alpha=0.75)
     ax.text(0.79, 1.13, r"$x_{B_{\max}}$", fontsize=8.0, fontweight="bold", color="#ffffff")
+    ax.set_xlim(float(x_cm[0]), float(x_cm[-1]))
+    ax.set_ylim(float(y_cm[0]), float(y_cm[-1]))
+    ax.set_aspect("equal", adjustable="box")
     ax.set_ylabel("Azimuthal $y$ (cm)")
     ax.set_xlabel("Axial $x$ (cm)")
     ax.set_title(r"(b) Ion Density $n_i(x,y)$ at $t = 20\,\mu\mathrm{s}$ ($7.68\times 10^6$ Particles)")
     ax.grid(False)
-    cb2 = fig.colorbar(im_ni, ax=ax, pad=0.02, fraction=0.048)
+    cb2 = _add_matched_colorbar(fig, im_ni, ax, size=0.14, pad=0.07)
     cb2.set_label(r"$n_i$ ($\times 10^{17}\,\mathrm{m}^{-3}$)", fontsize=8.2)
     cb2.ax.tick_params(labelsize=7.5)
 
@@ -757,7 +811,7 @@ def make_fig9_spt100_annular_hall() -> None:
     viz_full = _mirror(viz_masked)
     psi_full = _mirror(psi)
 
-    def _draw_annular_geometry(ax: plt.Axes) -> None:
+    def _draw_annular_geometry(ax: plt.Axes, *, show_ylabel: bool = True) -> None:
         # Center iron magnetic pole (r in [-30, +30] mm, z in [0, 25] mm)
         ax.add_patch(Rectangle((0.0, -30.0), 25.0, 60.0, facecolor="#475569", edgecolor="#0f172a", lw=0.9, zorder=5))
         # Inner BN ceramic liners (r in [30, 35] and [-35, -30] mm)
@@ -772,58 +826,68 @@ def make_fig9_spt100_annular_hall() -> None:
         ax.axvline(25.0, color="#ffffff", lw=0.9, ls="--", alpha=0.65, zorder=7)
         ax.set_xlim(0.0, float(z_mm[-1]))
         ax.set_ylim(-60.0, 60.0)
+        ax.set_aspect("equal", adjustable="box")
+        ax.set_xticks([0, 25, 50])
+        ax.set_yticks([-60, -40, -20, 0, 20, 40, 60])
         ax.set_xlabel("Axial $z$ (mm)")
-        ax.set_ylabel("Radial $r$ (mm)")
+        if show_ylabel:
+            ax.set_ylabel("Radial $r$ (mm)")
+        else:
+            ax.tick_params(labelleft=False)
         ax.grid(False)
 
-    fig, axes = plt.subplots(2, 2, figsize=(11.4, 6.6))
+    # 1x4 layout tailored to strict 1:1 physical aspect of SPT-100 (50 mm x 120 mm = 0.417:1)
+    fig = plt.figure(figsize=(12.6, 4.75))
+    gs_2d = fig.add_gridspec(1, 3, left=0.055, right=0.585, top=0.855, bottom=0.125, wspace=0.46)
+    gs_1d = fig.add_gridspec(1, 1, left=0.670, right=0.942, top=0.855, bottom=0.125)
 
     # Panel (a): Plasma potential phi(r,z) + magnetic flux contours psi
-    ax = axes[0, 0]
+    ax = fig.add_subplot(gs_2d[0, 0])
     phi_plot = np.where(pm_full, phi_full, np.nan)
     im1 = ax.pcolormesh(Z, R, phi_plot, shading="auto", cmap="turbo", vmin=0.0, vmax=340.0)
     psi_levels = np.linspace(float(np.min(psi_full)) * 0.9, float(np.max(psi_full)) * 0.9, 13)
     ax.contour(Z, R, psi_full, levels=psi_levels, colors="white", linewidths=0.65, alpha=0.65, zorder=4)
-    _draw_annular_geometry(ax)
-    ax.text(12.5, 0.0, "Center\nPole", ha="center", va="center", color="#f8fafc", fontsize=7.8, fontweight="bold", zorder=8)
-    ax.set_title(r"(a) Plasma Potential $\phi(r,z)$ & Magnetic Flux $\psi$ (H100)")
-    cb1 = fig.colorbar(im1, ax=ax, pad=0.02, fraction=0.048)
-    cb1.set_label(r"$\phi$ (V)", fontsize=8.2)
-    cb1.ax.tick_params(labelsize=7.5)
+    _draw_annular_geometry(ax, show_ylabel=True)
+    ax.text(12.5, 0.0, "Center\nPole", ha="center", va="center", color="#f8fafc", fontsize=7.2, fontweight="bold", zorder=8)
+    ax.set_title(r"(a) Potential $\phi(r,z)$" + "\n" + r"& Mag. Flux $\psi$ (H100)", fontsize=9.2, pad=6)
+    cb1 = _add_matched_colorbar(fig, im1, ax, size=0.11, pad=0.05)
+    cb1.set_label(r"$\phi$ (V)", fontsize=8.0, labelpad=2)
+    cb1.ax.tick_params(labelsize=7.3)
 
     # Panel (b): Electron density log10(n_e)
-    ax = axes[0, 1]
+    ax = fig.add_subplot(gs_2d[0, 1])
     im2 = ax.pcolormesh(Z, R, log_ne_full, shading="auto", cmap="inferno", vmin=15.5, vmax=18.2)
-    _draw_annular_geometry(ax)
-    ax.text(12.5, 0.0, "Center\nPole", ha="center", va="center", color="#f8fafc", fontsize=7.8, fontweight="bold", zorder=8)
-    ax.set_title(r"(b) Electron Density $\log_{10}(n_e/\mathrm{m}^{-3})$")
-    cb2 = fig.colorbar(im2, ax=ax, pad=0.02, fraction=0.048)
-    cb2.set_label(r"$\log_{10} n_e$", fontsize=8.2)
-    cb2.ax.tick_params(labelsize=7.5)
+    _draw_annular_geometry(ax, show_ylabel=False)
+    ax.text(12.5, 0.0, "Center\nPole", ha="center", va="center", color="#f8fafc", fontsize=7.2, fontweight="bold", zorder=8)
+    ax.set_title(r"(b) Electron Density" + "\n" + r"$\log_{10}(n_e/\mathrm{m}^{-3})$", fontsize=9.2, pad=6)
+    cb2 = _add_matched_colorbar(fig, im2, ax, size=0.11, pad=0.05)
+    cb2.set_label(r"$\log_{10} n_e$", fontsize=8.0, labelpad=2)
+    cb2.ax.tick_params(labelsize=7.3)
 
     # Panel (c): Axial Xe+ exhaust velocity v_iz(r,z)
-    ax = axes[1, 0]
+    ax = fig.add_subplot(gs_2d[0, 2])
     im3 = ax.pcolormesh(Z, R, viz_full, shading="auto", cmap="viridis", vmin=0.0, vmax=17.5)
-    _draw_annular_geometry(ax)
-    ax.set_title(r"(c) Axial $\mathrm{Xe}^+$ Velocity $v_{iz}(r,z)$ (Annular Exhaust)")
-    cb3 = fig.colorbar(im3, ax=ax, pad=0.02, fraction=0.048)
-    cb3.set_label(r"$v_{iz}$ (km/s)", fontsize=8.2)
-    cb3.ax.tick_params(labelsize=7.5)
+    _draw_annular_geometry(ax, show_ylabel=False)
+    ax.text(12.5, 0.0, "Center\nPole", ha="center", va="center", color="#f8fafc", fontsize=7.2, fontweight="bold", zorder=8)
+    ax.set_title(r"(c) Axial $\mathrm{Xe}^+$ Speed" + "\n" + r"$v_{iz}(r,z)$ (Annular)", fontsize=9.2, pad=6)
+    cb3 = _add_matched_colorbar(fig, im3, ax, size=0.11, pad=0.05)
+    cb3.set_label(r"$v_{iz}$ (km/s)", fontsize=8.0, labelpad=2)
+    cb3.ax.tick_params(labelsize=7.3)
 
     # Panel (d): Centerline v_iz(z) vs experimental LIF + centerline phi(z)
-    ax = axes[1, 1]
+    ax = fig.add_subplot(gs_1d[0, 0])
     ax.axvspan(0.0, 25.0, color="#64748b", alpha=0.09, label="BN channel ($0$–$25$ mm)")
     ax.axvline(25.0, color="#475569", lw=1.1, ls=":", alpha=0.85)
     ax.plot(cl_z, cl_viz, color="#0072b2", lw=2.2, label=r"GraPHIC $v_{iz}(z)$ ($r=42.5$ mm)")
     ax.scatter(
         lif_z, lif_v, color="#d55e00", edgecolor="#ffffff", s=44, zorder=6, linewidth=0.7,
-        label="Exp. LIF (Hargus & Cappelli 2001)",
+        label="Exp. LIF (Hargus &\nCappelli 2001)",
     )
     ax.set_xlabel("Axial position $z$ (mm)")
     ax.set_ylabel(r"Axial $\mathrm{Xe}^+$ velocity $v_{iz}$ (km/s)", color="#0072b2")
     ax.set_xlim(0.0, float(cl_z[-1]))
     ax.set_ylim(-2.0, 20.5)
-    ax.set_title(r"(d) Channel-Centerline $v_{iz}(z)$ & $\phi(z)$ vs. SPT-100 LIF")
+    ax.set_title(r"(d) Centerline $v_{iz}(z)$ & $\phi(z)$ vs. SPT-100 LIF", fontsize=9.5, pad=8)
 
     ax_r = ax.twinx()
     ax_r.spines["top"].set_visible(False)
@@ -834,9 +898,11 @@ def make_fig9_spt100_annular_hall() -> None:
 
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax_r.get_legend_handles_labels()
-    ax.legend(h1 + h2, l1 + l2, loc="center left", bbox_to_anchor=(0.01, 0.50), frameon=True, framealpha=0.94, fontsize=7.2)
+    ax.legend(
+        h1 + h2, l1 + l2, loc="center left", bbox_to_anchor=(0.01, 0.53),
+        frameon=True, framealpha=0.94, fontsize=6.4, handlelength=1.5, borderpad=0.35, labelspacing=0.32,
+    )
 
-    fig.tight_layout()
     _save(fig, "fig9_spt100_annular_hall")
 
 
