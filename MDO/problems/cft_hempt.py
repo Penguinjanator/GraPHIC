@@ -1233,7 +1233,13 @@ class CFTHemptMDOProblem:
                             f"(bounds=[{phi_lo_lim:.0f}, {phi_hi_lim:.0f}] V)"
                         )
             else:
-                state = sim.run(steps=n_steps)
+                if window_avg_fields and n_steps >= 4:
+                    acc_start = int(round(0.75 * n_steps))
+                    sim.backend.reset_diagnostics()
+                    win_reset_done = True
+                    state = sim.run(steps=n_steps, accumulate_from_step=acc_start)
+                else:
+                    state = sim.run(steps=n_steps)
 
             diag = _extract_cft_2d_diagnostics(
                 sim.masks,
