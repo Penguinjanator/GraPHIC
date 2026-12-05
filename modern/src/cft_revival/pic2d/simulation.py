@@ -139,12 +139,18 @@ class CathodeConfig:
     current_rule: Literal["fixed", "continuity"] = "fixed"
     max_current_a: float | None = None
     continuity_relaxation_intervals: float = 4.0
+    inward_z: bool = False
+    continuity_gain: float = 1.0
 
     def __post_init__(self) -> None:
-        for name in ("r_inner_m", "r_outer_m", "z_start_m", "z_end_m", "electron_temperature_ev", "current_a", "continuity_relaxation_intervals"):
+        for name in ("r_inner_m", "r_outer_m", "z_start_m", "z_end_m", "electron_temperature_ev", "current_a", "continuity_relaxation_intervals", "continuity_gain"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
                 raise PIC2DValidationError(f"cathode {name} must be a finite number")
+        if not isinstance(self.inward_z, bool):
+            raise PIC2DValidationError("cathode inward_z must be a bool")
+        if self.continuity_gain <= 0.0:
+            raise PIC2DValidationError("cathode continuity_gain must be positive")
         if not 0.0 <= self.r_inner_m < self.r_outer_m:
             raise PIC2DValidationError("cathode annulus needs 0 <= r_inner_m < r_outer_m")
         if not self.z_start_m < self.z_end_m:
@@ -175,6 +181,10 @@ class CathodeConfig:
         if self.current_rule == "continuity":
             record["max_current_a"] = float(self.max_current_a)
             record["continuity_relaxation_intervals"] = self.continuity_relaxation_intervals
+            if self.continuity_gain != 1.0:
+                record["continuity_gain"] = float(self.continuity_gain)
+        if self.inward_z:
+            record["inward_z"] = True
         return record
 
 
@@ -2172,7 +2182,12 @@ def cathode_sample(config: PIC2DConfig, u: np.ndarray) -> ParticleArrays:
     r = np.sqrt(cathode.r_inner_m**2 + u[0] * (cathode.r_outer_m**2 - cathode.r_inner_m**2))
     z = cathode.z_start_m + u[1] * (cathode.z_end_m - cathode.z_start_m)
     temperature_k = cathode.electron_temperature_ev * EV_J / 1.380649e-23
-    vr, vt, vz = maxwellian_velocity(ELECTRON_MASS_KG, temperature_k, u[2:6])
+    if cathode.inward_z:
+        thermal = sqrt(EV_J * cathode.electron_temperature_ev / ELECTRON_MASS_KG)
+        vr, vt, _ = maxwellian_velocity(ELECTRON_MASS_KG, temperature_k, u[2:6])
+        vz = -thermal * np.sqrt(-2.0 * np.log(np.maximum(u[6], 1e-300)))
+    else:
+        vr, vt, vz = maxwellian_velocity(ELECTRON_MASS_KG, temperature_k, u[2:6])
     return ParticleArrays(r, z, vr, vt, vz)
 
 
@@ -3746,7 +3761,7 @@ class Simulation:
         floor = cathode.current_a * unit
         ceiling = float(cathode.max_current_a) * unit
         current = float(self.backend.emission_rate_per_step)
-        target = (delta["anode_electrons"] - delta["anode_ions"]) / max(interval_steps, 1)
+        target = cathode.continuity_gain * (delta["anode_electrons"] - delta["anode_ions"]) / max(interval_steps, 1)
         relaxed = current + (target - current) / cathode.continuity_relaxation_intervals
         new_rate = min(max(relaxed, floor), ceiling)
         self.backend.set_emission_rate(new_rate)

@@ -1485,6 +1485,10 @@ if wp is not None:
             r[d] = r_max * wp.sqrt(u0) * (F64(1.0) - F64(1.0e-9))
             z[d] = z_max - F64(0.5) * dz * u1 - F64(1.0e-9) * dz
             vzk = -thermal * wp.sqrt(F64(-2.0) * wp.log(u6))
+        elif mode == 2:
+            r[d] = wp.sqrt(r_in2 + u0 * r_span2)
+            z[d] = z_start + u1 * z_span
+            vzk = -thermal * wp.sqrt(F64(-2.0) * wp.log(u6))
         else:
             r[d] = wp.sqrt(r_in2 + u0 * r_span2)
             z[d] = z_start + u1 * z_span
@@ -5156,7 +5160,7 @@ class WarpBackend:
             if cathode is None:
                 mode, r_in2, r_span2, z_start, z_span = 0, 0.0, 0.0, 0.0, 0.0
             else:
-                mode = 1
+                mode = 2 if cathode.inward_z else 1
                 r_in2 = cathode.r_inner_m**2
                 r_span2 = cathode.r_outer_m**2 - cathode.r_inner_m**2
                 z_start, z_span = cathode.z_start_m, cathode.z_end_m - cathode.z_start_m

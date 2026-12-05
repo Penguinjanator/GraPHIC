@@ -160,10 +160,14 @@ def test_cft_hempt_27d_beveled_tilted_and_length_adaptive() -> None:
         if len(lay.magnet_rings) == 4:
             assert abs(lay.magnet_rings[3]["tilt_deg"]) <= 90.0 + 1.0e-9
             assert lay.magnet_rings[3]["r_out_m"] < lay.housing_outer_radius_m
-        # Cathode must remain strictly outside housing & exhaust beam
-        assert lay.cathode_r_inner_m > lay.housing_outer_radius_m
+        # Default Clean v2 Brandt far-field neutralizer stays flush at z_max across open exit plume
+        assert lay.cathode_r_inner_m > 0.0
         assert lay.cathode_r_outer_m < lay.plume_radius_m
         assert lay.cathode_z_start_m > lay.z_exit_m
+        assert lay.cathode_z_end_m < lay.z_exit_m + lay.plume_length_m
+        # Legacy side-mounted cathode mode still places neutralizer strictly outside housing
+        lay_side = resolve_cft_hempt_layout(dict(params, _study_cathode_mode="side_legacy"))
+        assert lay_side.cathode_r_inner_m > lay_side.housing_outer_radius_m
 
     # Verify exact Stokes flux conservation (div B = 0 to machine precision) on extreme beveled + Halbach-tilted frustums
     extreme = dict(prob.nominal)
@@ -210,10 +214,13 @@ def test_cft_hempt_17d_layout_and_field() -> None:
     for params in samples:
         lay = resolve_cft_hempt_layout(params)
         assert len(lay.wall_profile_rz_m) == 4
-        # Side-mounted cathode stays strictly outside thruster housing and exhaust plume
-        assert lay.cathode_r_inner_m > lay.housing_outer_radius_m
+        # Default Clean v2 Brandt far-field neutralizer stays flush at z_max across open exit plume
+        assert lay.cathode_r_inner_m > 0.0
         assert lay.cathode_r_outer_m < lay.plume_radius_m
         assert lay.cathode_z_start_m > lay.z_exit_m
+        assert lay.cathode_z_end_m < lay.z_exit_m + lay.plume_length_m
+        lay_side = resolve_cft_hempt_layout(dict(params, _study_cathode_mode="side_legacy"))
+        assert lay_side.cathode_r_inner_m > lay_side.housing_outer_radius_m
     lay0 = resolve_cft_hempt_layout(prob.nominal)
     r = np.linspace(0.0, lay0.plume_radius_m, lay0.radial_cells + 1)
     z = np.linspace(0.0, lay0.z_exit_m + lay0.plume_length_m, lay0.axial_cells + 1)

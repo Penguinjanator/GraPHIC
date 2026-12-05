@@ -681,3 +681,49 @@ def test_validation_rejects_invalid_inputs() -> None:
     tr = plume_cross_field_transport(1.0e17, 2.5, 0.002)
     assert tr["mu_perp_m2_vs"] < tr["mu_parallel_m2_vs"]
     assert child_langmuir_perveance(1.0e-6, double_layer_gap_m(CathodePlumeConfig(), 1.0e17)) > 0.0
+
+
+def test_cathode_config_inward_z_and_continuity_gain() -> None:
+    """Inward half-Maxwellian cathode emission and continuity_gain preserve backward compatibility."""
+    from cft_revival.pic2d.models import BoundaryPotentials, ChannelGeometry, Grid2D
+    from cft_revival.pic2d.simulation import CathodeConfig, PIC2DConfig, cathode_sample
+
+    # Default config omits optional fields in to_dict() for backward compatibility
+    base = CathodeConfig(
+        r_inner_m=0.001, r_outer_m=0.005, z_start_m=0.018, z_end_m=0.020,
+        electron_temperature_ev=2.0, current_a=0.1, current_rule="continuity", max_current_a=2.0,
+    )
+    assert "inward_z" not in base.to_dict()
+    assert "continuity_gain" not in base.to_dict()
+
+    # Inward half-Maxwellian strictly emits vz < 0
+    inward = CathodeConfig(
+        r_inner_m=0.001, r_outer_m=0.005, z_start_m=0.018, z_end_m=0.020,
+        electron_temperature_ev=2.0, current_a=0.1, current_rule="continuity", max_current_a=2.0,
+        inward_z=True, continuity_gain=1.05,
+    )
+    assert inward.to_dict()["inward_z"] is True
+    assert isclose(inward.to_dict()["continuity_gain"], 1.05, rel_tol=1.0e-12)
+
+    geom = ChannelGeometry(
+        bore_radius_m=0.002, z_min_m=0.0, z_max_m=0.014,
+        cone_start_z_m=0.014, exit_radius_m=0.002,
+        plume_radius_m=0.006, plume_length_m=0.007,
+    )
+    grid = Grid2D(geom, radial_cells=12, axial_cells=42)
+    cfg = PIC2DConfig(
+        grid=grid, potentials=BoundaryPotentials(anode_v=300.0, exit_v=0.0),
+        dt_s=5.0e-12, macro_weight=1.0e5, cathode=inward,
+    )
+    rng = np.random.default_rng(42)
+    u = rng.uniform(1.0e-6, 1.0 - 1.0e-6, size=(7, 512))
+    parts = cathode_sample(cfg, u)
+    assert np.all(parts.vz_m_per_s < 0.0)
+    assert np.all((parts.r_m >= 0.001) & (parts.r_m <= 0.005))
+    assert np.all((parts.z_m >= 0.018) & (parts.z_m <= 0.020))
+
+    with pytest.raises(PIC2DValidationError):
+        CathodeConfig(
+            r_inner_m=0.001, r_outer_m=0.005, z_start_m=0.018, z_end_m=0.020,
+            electron_temperature_ev=2.0, current_a=0.1, continuity_gain=0.0,
+        )

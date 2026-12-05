@@ -319,14 +319,45 @@ def resolve_cft_hempt_layout(
     max_mag_r = max(rg["r_out_m"] for rg in rings)
     housing_r = min(max_mag_r + 1.5e-3, plume_radius_m - 8.0e-3)
 
-    # Realistic hardware side-mounted hollow cathode neutralizer:
-    # Positioned radially OUTSIDE the thruster housing and exhaust plume,
-    # downstream of the exit plane where the magnetic fringe field weakens so
-    # neutralizing electrons couple cleanly to the plume axis (Kornfeld et al. 2007; Yeo & Ogawa 2022).
-    cath_r_in = min(max(housing_r + 1.0e-3, max_ch_r + 8.0e-3, 24.0e-3), plume_radius_m - 7.0e-3)
-    cath_r_out = min(cath_r_in + 4.5e-3, plume_radius_m - 2.5e-3)
-    cath_z_start = z_exit + max(4.0e-3, 3.0 * dz_m)
-    cath_z_end = min(cath_z_start + max(5.0e-3, 4.0 * dz_m), z_exit + plume_length_m - 2.0 * dz_m)
+    # Cathode neutralizer placement modes (default: Clean v2 Brandt far-field reservoir).
+    cathode_mode = str(params.get("_study_cathode_mode", "brandt_reservoir"))
+    if cathode_mode == "brandt_reservoir":
+        # Exact Brandt (2016) far-field thermal reservoir BC:
+        # Flush against z_max (zero downstream space for virtual-cathode pullback),
+        # radially scoped to the open exit-plume flux tube so neutralizing electrons
+        # concentrate across the exhaust beam rather than outer corners.
+        cath_r_in = max(0.5e-3, dr_m)
+        cath_r_out = min(max(2.2 * r_exit, 25.0e-3), plume_radius_m - 2.0 * dr_m)
+        cath_z_end = z_exit + plume_length_m - 0.5 * dz_m
+        cath_z_start = max(z_exit + 4.0 * dz_m, cath_z_end - max(2.5e-3, 3.0 * dz_m))
+    elif cathode_mode == "spt100_midplume":
+        # SPT-100-validated mid-plume neutralizer plane spanning the open exhaust beam.
+        cath_r_in = max(0.5e-3, dr_m)
+        cath_r_out = min(max(2.2 * r_exit, 28.0e-3), plume_radius_m - 2.0 * dr_m)
+        cath_z_start = z_exit + 0.40 * plume_length_m
+        cath_z_end = min(z_exit + 0.52 * plume_length_m, z_exit + plume_length_m - 2.0 * dz_m)
+    elif cathode_mode == "farfield_boundary":
+        # Brandt (2016) / Charoy (2019) style far-field boundary neutralizer:
+        # flush against z_max (zero downstream space for virtual-cathode pullback)
+        # spanning the full open plume flux tube so cold electrons follow B directly
+        # into the exit cusp and pin the plume near 0 V.
+        cath_r_in = max(1.0e-3, 2.0 * dr_m)
+        cath_r_out = plume_radius_m - 2.0 * dr_m
+        cath_z_end = z_exit + plume_length_m - 0.5 * dz_m
+        cath_z_start = max(z_exit + 4.0 * dz_m, cath_z_end - max(2.5e-3, 3.0 * dz_m))
+    elif cathode_mode == "side_plume_coupled":
+        # External side-mounted cathode placed further downstream where the open
+        # exit-plume flux cone expands past the housing radius and |B| weakens.
+        cath_r_in = min(max(housing_r + 1.0e-3, max_ch_r + 8.0e-3, 24.0e-3), plume_radius_m - 7.0e-3)
+        cath_r_out = min(cath_r_in + 4.5e-3, plume_radius_m - 2.5e-3)
+        cath_z_start = z_exit + 0.55 * plume_length_m
+        cath_z_end = min(z_exit + 0.75 * plume_length_m, z_exit + plume_length_m - 2.0 * dz_m)
+    else:
+        # Legacy side-mounted hollow cathode neutralizer (Wave 0-2 baseline).
+        cath_r_in = min(max(housing_r + 1.0e-3, max_ch_r + 8.0e-3, 24.0e-3), plume_radius_m - 7.0e-3)
+        cath_r_out = min(cath_r_in + 4.5e-3, plume_radius_m - 2.5e-3)
+        cath_z_start = z_exit + max(4.0e-3, 3.0 * dz_m)
+        cath_z_end = min(cath_z_start + max(5.0e-3, 4.0 * dz_m), z_exit + plume_length_m - 2.0 * dz_m)
 
     return CFTHemptLayout(
         wall_profile_rz_m=wall_profile,
@@ -827,10 +858,19 @@ class CFTHemptMDOProblem:
             else:
                 n_steps = int(pr["steps"])
 
-            # Low-density quasineutral background seed across channel + plume ("all")
-            # avoids both vacuum virtual-cathode plunges and positive plume ion lockup,
-            # allowing rapid channel ionization and immediate exit-plane acceleration.
-            seed_n0 = 4.0e15
+            cathode_mode = str(params.get("_study_cathode_mode", "brandt_reservoir"))
+            seed_region = str(
+                params.get(
+                    "_study_seed_region",
+                    "channel" if cathode_mode in ("brandt_reservoir", "farfield_boundary", "side_plume_coupled") else "all",
+                )
+            )
+            seed_n0 = float(
+                params.get(
+                    "_study_seed_n0",
+                    2.0e16 if seed_region == "channel" else 4.0e15,
+                )
+            )
             vol_ch = analytic_channel_volume_m3(
                 ChannelGeometry(
                     bore_radius_m=geom.bore_radius_m,
@@ -842,7 +882,7 @@ class CFTHemptMDOProblem:
                 )
             )
             vol_plume = math.pi * (layout.plume_radius_m ** 2) * layout.plume_length_m
-            vol_seed = vol_ch + vol_plume
+            vol_seed = vol_ch if seed_region == "channel" else (vol_ch + vol_plume)
             macro_weight = max((seed_n0 * vol_seed) / float(pr["pairs"]), 1.0e5)
 
             knudsen_prof = knudsen_profile_per_m3(geom, grid.z_m, feed_atoms_s, 550.0)
@@ -860,7 +900,122 @@ class CFTHemptMDOProblem:
             use_cuda = str(device).lower() != "cpu"
 
             cath_init_a = max(0.25, min(0.80, 0.90 * feed_a))
-            cath_max_a = max(3.0, 4.0 * feed_a)
+            if cathode_mode == "brandt_reservoir":
+                # Brandt (2016) flush far-field thermal reservoir with inward half-Maxwellian
+                # emission and continuity-scaled gain: starts gently at cath_init_a (zero t=0
+                # vacuum virtual cathode) and ramps smoothly to gain * I_a of strictly inward
+                # (-v_z) cold electrons at z_max so the plume pins cleanly near 0 V.
+                cath_gain = float(params.get("_study_continuity_gain", 1.05))
+                cath_inward = bool(params.get("_study_cathode_inward_z", True))
+                cath_max_a = float(params.get("_study_cathode_max_a", max(15.0, 25.0 * feed_a)))
+                cathode_cfg = CathodeConfig(
+                    r_inner_m=layout.cathode_r_inner_m,
+                    r_outer_m=layout.cathode_r_outer_m,
+                    z_start_m=layout.cathode_z_start_m,
+                    z_end_m=layout.cathode_z_end_m,
+                    electron_temperature_ev=2.0,
+                    current_a=cath_init_a,
+                    current_rule="continuity",
+                    max_current_a=cath_max_a,
+                    continuity_relaxation_intervals=2.0,
+                    inward_z=cath_inward,
+                    continuity_gain=cath_gain,
+                )
+            elif cathode_mode == "spt100_midplume":
+                cath_gain = float(params.get("_study_continuity_gain", 2.0))
+                cath_inward = bool(params.get("_study_cathode_inward_z", False))
+                cath_max_a = float(params.get("_study_cathode_max_a", max(15.0, 20.0 * feed_a)))
+                cathode_cfg = CathodeConfig(
+                    r_inner_m=layout.cathode_r_inner_m,
+                    r_outer_m=layout.cathode_r_outer_m,
+                    z_start_m=layout.cathode_z_start_m,
+                    z_end_m=layout.cathode_z_end_m,
+                    electron_temperature_ev=2.0,
+                    current_a=cath_init_a,
+                    current_rule="continuity",
+                    max_current_a=cath_max_a,
+                    continuity_relaxation_intervals=2.0,
+                    inward_z=cath_inward,
+                    continuity_gain=cath_gain,
+                )
+            else:
+                if cathode_mode in ("farfield_boundary", "side_plume_coupled"):
+                    cath_max_a = max(10.0, 15.0 * feed_a)
+                else:
+                    cath_max_a = max(3.0, 4.0 * feed_a)
+                cathode_cfg = CathodeConfig(
+                    r_inner_m=layout.cathode_r_inner_m,
+                    r_outer_m=layout.cathode_r_outer_m,
+                    z_start_m=layout.cathode_z_start_m,
+                    z_end_m=layout.cathode_z_end_m,
+                    electron_temperature_ev=3.0,
+                    current_a=cath_init_a,
+                    current_rule="continuity",
+                    max_current_a=cath_max_a,
+                    continuity_relaxation_intervals=2.0,
+                )
+
+            base_alpha = float(params.get("_study_bohm_alpha", 0.05 if cathode_mode == "brandt_reservoir" else 0.12))
+            if "_study_plume_alpha" in params or cathode_mode == "side_plume_coupled":
+                plume_alpha = float(params.get("_study_plume_alpha", 0.60))
+                z_end_m = layout.z_exit_m + layout.plume_length_m
+                z_ramp0 = min(layout.z_exit_m + float(params.get("_study_plume_ramp_start_mm", 8.0)) * 1.0e-3, z_end_m)
+                z_ramp1 = min(z_ramp0 + 6.0e-3, z_end_m)
+                if cathode_mode == "side_plume_coupled" and "_study_plume_ramp_start_mm" not in params:
+                    z_ramp0 = layout.z_exit_m
+                    z_ramp1 = min(layout.z_exit_m + 5.0e-3, z_end_m)
+                anomalous_cfg = AnomalousCollisionConfig(
+                    alpha=base_alpha,
+                    model=ANOMALOUS_MODEL_ROTATION,
+                    alpha_z_profile=(
+                        (0.0, base_alpha),
+                        (z_ramp0, base_alpha),
+                        (z_ramp1, plume_alpha),
+                        (z_end_m, plume_alpha),
+                    ),
+                )
+            else:
+                anomalous_cfg = AnomalousCollisionConfig(alpha=base_alpha, model=ANOMALOUS_MODEL_ROTATION)
+
+            use_exact_ecsim = bool(params.get("_study_exact_ecsim", False))
+            if use_exact_ecsim:
+                field_scheme_cfg = FieldSchemeConfig(
+                    gather="ec",
+                    semi_implicit_c=0.0,
+                    relax_explicit_stability_gates=True,
+                    exact_ecsim=True,
+                    implicit_theta=float(params.get("_study_implicit_theta", 0.85)),
+                    ecsim_solver="mg",
+                    shape_order=int(params.get("_study_shape_order", 2)),  # type: ignore[arg-type]
+                    pusher_mode="boris",
+                )
+            else:
+                field_scheme_cfg = FieldSchemeConfig(
+                    gather="ec",
+                    semi_implicit_c=study_semi_implicit_c,
+                    relax_explicit_stability_gates=True,
+                    exact_ecsim=False,
+                    ecsim_solver="mg",
+                    shape_order=1,
+                    pusher_mode="boris",
+                )
+
+            ecdi_mode = str(params.get("_study_ecdi_mode", "spt100"))
+            if ecdi_mode == "off":
+                local_ecdi_cfg = None
+            elif ecdi_mode == "spt100":
+                local_ecdi_cfg = LocalECDIConfig(
+                    enabled=True,
+                    c_ecdi=float(params.get("_study_ecdi_c", 0.22)),
+                    mach_saturation=0.5,
+                    alpha_min=float(params.get("_study_ecdi_alpha_min", 0.008)),
+                    alpha_max=float(params.get("_study_ecdi_alpha_max", 0.16)),
+                    cusp_mirror_suppression=1.0,
+                    relaxation_factor=0.05,
+                    update_interval_steps=10,
+                )
+            else:
+                local_ecdi_cfg = LocalECDIConfig(enabled=True, c_ecdi=2.0, alpha_min=0.10, update_interval_steps=10)
 
             cfg = PIC2DConfig(
                 grid=grid,
@@ -873,25 +1028,15 @@ class CFTHemptMDOProblem:
                     density_per_m3=seed_n0,
                     electron_temperature_ev=6.0,
                     ion_temperature_ev=0.1,
-                    region="all",
+                    region=seed_region,  # type: ignore[arg-type]
                 ),
                 mcc=MCCConfig(
                     neutral_density_per_m3=ng_ceil,
                     neutral_temperature_k=550.0,
                     collision_set=col_set,
                 ),
-                cathode=CathodeConfig(
-                    r_inner_m=layout.cathode_r_inner_m,
-                    r_outer_m=layout.cathode_r_outer_m,
-                    z_start_m=layout.cathode_z_start_m,
-                    z_end_m=layout.cathode_z_end_m,
-                    electron_temperature_ev=3.0,
-                    current_a=cath_init_a,
-                    current_rule="continuity",
-                    max_current_a=cath_max_a,
-                    continuity_relaxation_intervals=2.0,
-                ),
-                anomalous=AnomalousCollisionConfig(alpha=0.12, model=ANOMALOUS_MODEL_ROTATION),
+                cathode=cathode_cfg,
+                anomalous=anomalous_cfg,
                 see=SEEConfig(
                     enabled=True,
                     material=layout.wall_material,
@@ -925,16 +1070,8 @@ class CFTHemptMDOProblem:
                     backing_potential_v=0.0,
                     outer_radius_m=layout.diel_outer_radius_m,
                 ),
-                field_scheme=FieldSchemeConfig(
-                    gather="ec",
-                    semi_implicit_c=study_semi_implicit_c,
-                    relax_explicit_stability_gates=True,
-                    exact_ecsim=False,
-                    ecsim_solver="mg",
-                    shape_order=1,
-                    pusher_mode="boris",
-                ),
-                local_ecdi=LocalECDIConfig(enabled=True, c_ecdi=2.0, alpha_min=0.10, update_interval_steps=10),
+                field_scheme=field_scheme_cfg,
+                local_ecdi=local_ecdi_cfg,
                 sputtering=SputterConfig(
                     enabled=True,
                     material=layout.wall_material,
@@ -1067,6 +1204,8 @@ class CFTHemptMDOProblem:
 
             trajectory: list[dict[str, Any]] = []
             chunk_us = pr.get("chunk_us")
+            window_avg_fields = bool(params.get("_study_window_avg_fields", cathode_mode in ("brandt_reservoir", "spt100_midplume")))
+            win_reset_done = False
             if chunk_us is not None:
                 chunk_steps = max(
                     series_steps,
@@ -1076,8 +1215,11 @@ class CFTHemptMDOProblem:
                 prev_raw: dict[str, float] | None = None
                 state: Any = None
                 while done_steps < n_steps:
+                    if window_avg_fields and (not win_reset_done) and (n_steps - done_steps <= 2 * chunk_steps):
+                        sim.backend.reset_diagnostics()
+                        win_reset_done = True
                     step_this = min(chunk_steps, n_steps - done_steps)
-                    state = sim.run(steps=step_this)
+                    state = sim.run(steps=step_this, accumulate_from_step=(0 if win_reset_done else None))
                     done_steps += step_this
                     snap = _snapshot_metrics(state, prev_raw)
                     prev_raw = snap.pop("_raw")
@@ -1100,6 +1242,16 @@ class CFTHemptMDOProblem:
                 psi,
                 macro_weight=mw,
             )
+            if window_avg_fields and win_reset_done:
+                wdiag = sim.diagnostic_arrays()
+                if "phi_v" in wdiag and np.all(np.isfinite(wdiag["phi_v"])):
+                    diag["phi_v"] = np.asarray(wdiag["phi_v"], dtype=np.float64)
+                if "n_e_per_m3" in wdiag and np.all(np.isfinite(wdiag["n_e_per_m3"])):
+                    diag["n_e_m3"] = np.asarray(wdiag["n_e_per_m3"], dtype=np.float64)
+                if "n_i_per_m3" in wdiag and np.all(np.isfinite(wdiag["n_i_per_m3"])):
+                    diag["n_i_m3"] = np.asarray(wdiag["n_i_per_m3"], dtype=np.float64)
+                if "t_e_ev" in wdiag and np.all(np.isfinite(wdiag["t_e_ev"])):
+                    diag["t_e_ev"] = np.asarray(wdiag["t_e_ev"], dtype=np.float64)
 
             # For multi-microsecond tier1/tier2 runs, time-average over the final ~1.0 us
             # (last 4 chunks) to eliminate single-snapshot PIC shot noise and startup dilution.
