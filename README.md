@@ -43,35 +43,54 @@ Validated across ten community and thruster benchmarks ($1{,}448$ automated test
 
 ---
 
-## Direct 17D-to-27D Kinetic MDO & Closed-Loop Neural Operator Inverse Design
+## Direct 16D-to-26D Unscaled Kinetic MDO, 3D3V Sign-Off & Neural Operator Inverse Design
 
-> **Companion Manuscript:** *Direct 17D-to-27D Kinetic Multi-Fidelity Optimization, Global Sensitivity, and Neural Operator Surrogate Modeling of Cusped-Field Plasma Thrusters*  
-> **PDF & Sources:** [`GraPHIC_17D_Kinetic_MDO_Surrogate.pdf`](MDO/paper/GraPHIC_17D_Kinetic_MDO_Surrogate.pdf) (24 pages, 13 figures, 0 overfulls) · [`LaTeX`](MDO/paper/GraPHIC_17D_Kinetic_MDO_Surrogate.tex) · [`arXiv Bundler`](MDO/paper/build_arxiv_bundles.py) · [`Interactive Dashboard`](MDO/viewer/mdo_dashboard.html)
+> **Companion Manuscript:** *Direct 16D-to-26D Unscaled Kinetic Multi-Fidelity Optimization, 3D3V Azimuthal Sign-Off, and Neural Operator Modeling of Cusped-Field Plasma Thrusters*  
+> **PDF & Sources:** [`GraPHIC_17D_Kinetic_MDO_Surrogate.pdf`](MDO/paper/GraPHIC_17D_Kinetic_MDO_Surrogate.pdf) (22 pages, 15 figures, Zero-Hardcoding Clean v2, 0 overfulls) · [`LaTeX`](MDO/paper/GraPHIC_17D_Kinetic_MDO_Surrogate.tex) · [`arXiv Bundler`](MDO/paper/build_arxiv_bundles.py) · [`Interactive Dashboard`](MDO/viewer/mdo_dashboard.html)
 
-Powered by GraPHIC across **128 NVIDIA H100 GPUs**, our companion study completes **20,000 unscaled 2D-$rz$ kinetic PIC-MCC/DSMC geometries** (`19,979` valid runs across 17D stepped rings and 27D beveled/Halbach frustums), `123` calibration trajectories, `5` spatial/temporal/length verification studies (`0.33 mm` vs. `0.25 mm` within `0.16%` thrust), and `589` hardened `8–16 µs` steady-state simulations:
+Powered by GraPHIC `v1.1.0` across multi-region **NVIDIA H100 GPUs** with **zero hardcoded spatial $\alpha(z)$ profiles** (uniform SPT-100-calibrated local ECDI closure + flush external Brandt neutralizer + window-averaged 2D field export, fixed $V_a = 500\,\mathrm{V}$ during geometric MDO), our Clean v2 campaign completes **`10,000/10,000` (`100.00%` pass rate)** Wave 0 designs across 16D stepped rings and 26D beveled/Halbach frustums, **`334/336` (`99.4%`)** length-scaled `10–15 µs` steady-state simulations, `4/4` causal matched-bore A/B twins, `10/10` five-point voltage throttle runs (`300–700 V`), fine-grid `0.33 mm` verification, and `3/3` first-principles **3D3V azimuthal PIC sign-off** runs ($\alpha_{\mathrm{prescribed}} = 0$):
 
-- **Beveled/Halbach 27D Frontier Shift:** Freeing magnet inner bevels and Halbach tilts captures **`90.5%`** (`133/147`) of the joint 20k Pareto front, expands `<50°` collimated plumes **`76.5×`**, and drives steady-state $\mathrm{Al_2O_3}$ thrusters down to **`36.5°`** (`14.15 mN`, `18.0%` efficiency, `w27s_d0196`) and **`47.6°`** at **`29.6 khr`** wall life (`w27s_d0192`, verified within `0.5°` at `0.33 mm`).
-- **Closed-Loop Neural Operator Inverse Design:** Unified `19,977`-episode U-FNO (`1.23 ms`) and Transolver (`418K` params, `1.55 ms`, $T\ R^2=0.9855$, $I_{\mathrm{sp}}\ R^2=0.9872$, $\theta_{90}\ R^2=0.9387$) surrogates drive a zero-PIC laptop NSGA-II search (`2,176` exact 27D designs in `83.2 s` on Apple MPS) whose three synthesized $\mathrm{Al_2O_3}$ thrusters all ignite cleanly on first-shot H100 PIC verification (`11.23–15.11 mN`, up to `92.9 khr` life, `+5.1%` thrust / `+0.8°` plume accuracy on `ai_27d_balanced_knee`, and `8.9%–18.1%` zero-shot 2D potential error).
+- **26D Beveled/Halbach Frontier & Causal A/B:** Freeing magnet inner bevels and Halbach tilts captures **`70.0%`** (`14/20`) of the joint pre-boundary grounded ($\phi_{p85} \le 160\,\mathrm{V}$) 4D steady-state Pareto front. Every top-9 grounded 26D efficiency leader independently selects inward exit canting ($\theta_{M3} \in [-41.7^\circ, -24.8^\circ]$), yielding $\mathrm{Al_2O_3}$ Grand Champion `cv2_26d_s2_163` (**`11.00 mN`**, **`2,707 s`**, **`44.8%` anode efficiency**, `49.9°`, **`54.3 khr`** life — peaking at **`45.2%`** at `500 V` with `23–75 khr` life across `300–700 V` throttling) and BN razor-plume champion `cv2_26d_s2_130` (**`33.0°`**, `11.78 mN`, `2,904 s`, `39.2%`). Exact matched-bore COTS twins prove **`2.2×–9.0×` higher efficiency** and up to **`-16.3°` tighter plumes** from magnet bevels & Halbach tilts alone.
+- **First-Principles 3D3V Azimuthal Sign-Off ($\alpha_{\mathrm{prescribed}}=0$):** Full 3D3V runs (`40k` steps, `128k` pairs, `10⁻²¹–10⁻²³` Poisson residual) confirm self-consistent emergent $\alpha_{\mathrm{eff}} = 0.043\text{–}0.123$ squarely inside the Clean v2 SPT-100 ECDI band (`[0.008, 0.16]`), and prove 26D Halbach shaping cuts exit-cusp turbulent electron leakage by **`-33%`** vs. 16D COTS rings (`0.0427` vs. `0.0638`).
+- **Window-Averaged Neural Operators & Closed-Loop Inverse Design:** On `10,000` Wave 0 episodes, U-FNO (`1.14 ms`) and Transolver (`418K` params, `1.49 ms`) reach **`3.33%` $\phi$ $L_2$**, **`2.33%` $\log_{10} n_e$ $L_2$**, and **$\rho = 0.988$** scalar ranking. Transfer fine-tuning onto `268` steady episodes cuts 2D field RMSE **`-15.8%`** (`\theta_{90}\ R^2: 0.006 \to 0.454`, `\rho = 0.712`) and drives a zero-PIC laptop NSGA-II search (`2,176` exact 26D designs in `85.1 s` on Apple MPS enforcing 2D $\hat{\phi}_{p85} \le 140\,\mathrm{V}$) whose **`3/3` synthesized $\mathrm{Al_2O_3}$ thrusters** all ignite cleanly with grounded plumes (`\phi_{p85} = 17–47 V`, `12.48–23.55 mN`) on blind first-shot H100 PIC verification.
 
-**Strict `1:1` mm-per-mm Real H100 Plasma Timelapse — 27D `36.5°` Beveled/Halbach Champion (`w27s_d0196`, `L = 55.6 mm`, $\mathrm{Al_2O_3}$, `0 → 15.36 µs`):**
+**Strict `1:1` mm-per-mm Real H100 Plasma Timelapse — Clean v2 26D Grand Champion (`cv2_26d_s2_163`, `L = 57.4 mm`, $\mathrm{Al_2O_3}$, `44.8% η`, `54.3 khr`, `0 → 14.4 µs`, with Beveled/Halbach Magnet Frustums, $\mathbf{M}$ Vectors & Directional $\mathbf{B}$-Field Streamlines):**
 
-![GraPHIC 1:1 Real H100 Plasma Timelapse of 27D Beveled/Halbach Champion w27s_d0196](MDO/paper/figures/w27s_d0196_1to1_animation.gif)
+![GraPHIC 1:1 Real H100 Plasma Timelapse of Clean v2 26D Grand Champion cv2_26d_s2_163](MDO/paper/figures/cv2_26d_s2_163_1to1_animation.gif)
 
 <table>
   <tr>
+    <td colspan="2" align="center">
+      <a href="MDO/paper/figures/fig12_cleanv2_3d_showcase.png">
+        <img src="MDO/paper/figures/fig12_cleanv2_3d_showcase.png" width="100%" alt="GraPHIC Clean v2 Physics-Accurate 3D Volumetric Ray-Marched Cutaway Showcase"/>
+      </a><br/>
+      <b>Physics-Accurate 3D Volumetric Ray-Marched Cutaway Showcase (100% Real Clean v2 H100 Data)</b><br/>
+      <sub>Exact 4-station cut-cell ceramic walls, CNC-beveled &amp; Halbach-tilted Sm<sub>2</sub>Co<sub>17</sub> frustums (+z crimson / &minus;z cobalt / aux gold), flush external neutralizer, ray-marched volumetric xenon plumes (<code>cv2_26d_s2_163</code>, <code>cv2_26d_s2_130</code>, <code>cv2_16d_s2_084</code>), and first-principles 3D3V azimuthal turbulence (&alpha; = 0).</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <a href="MDO/paper/figures/fig13_cleanv2_3d_cartesian_spoke.png">
+        <img src="MDO/paper/figures/fig13_cleanv2_3d_cartesian_spoke.png" width="100%" alt="Exact 3D Cartesian Spoke Potential Reconstruction: 26D Halbach vs 16D COTS"/>
+      </a><br/>
+      <b>Exact 3D Cartesian Reconstruction of Cusp Spoke Potential &delta;&phi;(<i>x</i>,<i>y</i>,<i>z</i>) (&alpha;<sub>prescribed</sub> = 0, 200 ns)</b><br/>
+      <sub>26D beveled/Halbach Grand Champ (<code>cv2_26d_s2_163</code>, top) damps exit-cusp turbulence (&minus;33% leakage, &alpha;<sub>eff,cusp</sub> = 0.043), whereas 16D stepped-ring COTS (<code>cv2_16d_s2_084</code>, bottom) excites an intense <i>m</i>* = 3 trefoil spoke (470 kHz) around the exit rim (&alpha;<sub>eff,cusp</sub> = 0.064).</sub>
+    </td>
+  </tr>
+  <tr>
     <td width="50%" valign="top" align="center">
       <a href="MDO/paper/figures/fig10_pareto_archetypes.png">
-        <img src="MDO/paper/figures/fig10_pareto_archetypes.png" width="100%" alt="Wave 2 4D Pareto-Front Extreme Archetypes (Strict 1:1 Scale)"/>
+        <img src="MDO/paper/figures/fig10_pareto_archetypes.png" width="100%" alt="Clean v2 26D 4D Pareto-Front Archetypes (Strict 1:1 Scale with Magnet Frustums &amp; B-Field Direction)"/>
       </a><br/>
-      <b>Wave 2 4D Pareto-Front Extreme Archetypes (Strict 1:1 Scale)</b><br/>
-      <sub>Four Al<sub>2</sub>O<sub>3</sub> specialists spanning max thrust (44.3 mN / 4,210 s), max efficiency (35.0%), tightest plume (36.5&deg;), and ultra-low erosion (0.0002 mm/khr / 100 khr).</sub>
+      <b>Clean v2 26D 4D Pareto-Front Archetypes (Strict 1:1 Scale)</b><br/>
+      <sub>Four grounded 500 V champions with magnet frustums, <b>M</b> arrows &amp; directional <b>B</b> streamlines: Grand Champ (44.8% &eta;, 54.3 khr), 33.0&deg; Razor Plume (39.2%), High-Thrust (17.0 mN, 43.0%), and 100-khr Ultra-Low Erosion.</sub>
     </td>
     <td width="50%" valign="top" align="center">
       <a href="MDO/paper/figures/fig11_surrogate_vs_pic.png">
-        <img src="MDO/paper/figures/fig11_surrogate_vs_pic.png" width="100%" alt="Side-by-Side Neural Operator vs. Ground-Truth PIC-MCC Evaluation"/>
+        <img src="MDO/paper/figures/fig11_surrogate_vs_pic.png" width="100%" alt="Clean v2 Neural Operator vs. Ground-Truth Steady PIC-MCC Evaluation"/>
       </a><br/>
-      <b>Neural Operator vs. Ground-Truth PIC-MCC (1:1 2D Fields &amp; Parity)</b><br/>
-      <sub>Unseen steady-state <code>w01_d0019</code> (U-FNO 1.35 ms / Transolver 1.67 ms: 0.2% thrust error, 1.9% log<sub>10</sub> <i>n<sub>e</sub></i> L<sub>2</sub>) plus 47-design parity and zero-shot 27D Halbach checks.</sub>
+      <b>Neural Operator vs. Ground-Truth Steady PIC-MCC (1:1 Fields &amp; Parity)</b><br/>
+      <sub>Unseen steady-state <code>cv2_26d_s2_097</code> (Transolver 1.60 ms: 9.9% &phi; L<sub>2</sub>, 2.4% log<sub>10</sub> <i>n<sub>e</sub></i> L<sub>2</sub> with magnet outlines &amp; <b>B</b> arrows) plus 54-thruster steady validation parity.</sub>
     </td>
   </tr>
 </table>

@@ -30,7 +30,9 @@ for _p in (REPO_ROOT / "MDO", REPO_ROOT / "modern" / "src", REPO_ROOT / "modern"
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from problems.cft_hempt import resolve_cft_hempt_layout  # noqa: E402
+from problems.cft_hempt import build_cft_hempt_magnetic_field, resolve_cft_hempt_layout  # noqa: E402
+sys.path.insert(0, str(REPO_ROOT / "MDO" / "paper"))
+from cleanv2_plot_helpers import draw_bfield_streamlines, draw_magnets_and_walls  # noqa: E402
 
 
 def _mirror_rz(arr_2d: np.ndarray) -> np.ndarray:
@@ -127,12 +129,11 @@ def render_movie(npz_path: Path, out_dir: Path, *, fps: int = 16, dpi: int = 130
             ax.set_ylabel("Radial r [mm] (1:1 scale)", fontsize=8.8, color="#cbd5e1")
         else:
             ax.set_yticklabels([])
-        if psi_levels is not None:
-            ax.contour(Z_g, R_g, psi_full, levels=psi_levels, colors="white", linewidths=0.50, alpha=0.45)
-        ax.contour(Z_g, R_g, diel_full, levels=[0.5], colors="#94a3b8", linewidths=0.95, alpha=0.88)
-        ax.plot(wall_z, wall_r, color="#f8fafc", lw=1.45)
-        ax.plot(wall_z, -wall_r, color="#f8fafc", lw=1.45)
-        ax.axvline(z_exit_mm, color="#38bdf8", ls="--", lw=0.85, alpha=0.70)
+        _, br_mv, bz_mv = build_cft_hempt_magnetic_field(r_mm * 1.0e-3, z_mm * 1.0e-3, layout)
+        draw_bfield_streamlines(ax, z_mm, r_mm, br_mv, bz_mv, color="#e2e8f0", density=0.72, linewidth=0.48, arrowsize=0.55, alpha=0.45, zorder=3)
+        draw_bfield_streamlines(ax, z_mm, -r_mm[::-1], -br_mv[::-1, :], bz_mv[::-1, :], color="#e2e8f0", density=0.72, linewidth=0.48, arrowsize=0.55, alpha=0.45, zorder=3)
+        draw_magnets_and_walls(ax, layout, params, dark_bg=True, mirror=True, zorder_base=5)
+        ax.axvline(z_exit_mm, color="#38bdf8", ls="--", lw=0.85, alpha=0.70, zorder=4)
         ax.tick_params(labelsize=8.0, colors="#cbd5e1")
         divider = make_axes_locatable(ax)
         cax = divider.append_axes("bottom", size="4.2%", pad=0.42)

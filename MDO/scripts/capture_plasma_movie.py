@@ -159,13 +159,14 @@ def main() -> int:
         macro_weight=float(macro_weight),
         seed=int(args.seed),
         max_electron_energy_ev=max(400.0, v_anode * 1.5),
-        seed_plasma=SeedPlasmaConfig(density_per_m3=seed_n0, electron_temperature_ev=6.0, ion_temperature_ev=0.1, region="all"),
+        seed_plasma=SeedPlasmaConfig(density_per_m3=seed_n0, electron_temperature_ev=6.0, ion_temperature_ev=0.1, region="channel"),
         mcc=MCCConfig(neutral_density_per_m3=ng_ceil, neutral_temperature_k=550.0, collision_set=col_set),
         cathode=CathodeConfig(
             r_inner_m=layout.cathode_r_inner_m, r_outer_m=layout.cathode_r_outer_m,
             z_start_m=layout.cathode_z_start_m, z_end_m=layout.cathode_z_end_m,
             electron_temperature_ev=3.0, current_a=cath_init_a,
             current_rule="continuity", max_current_a=cath_max_a, continuity_relaxation_intervals=2.0,
+            inward_z=True, continuity_gain=1.05,
         ),
         anomalous=AnomalousCollisionConfig(alpha=0.12, model=ANOMALOUS_MODEL_ROTATION),
         see=SEEConfig(enabled=True, material=layout.wall_material, enforce_space_charge_limit=True, space_charge_limit_yield=0.25),
@@ -178,7 +179,16 @@ def main() -> int:
         xe2=Xe2PlusConfig(enabled=True, include_direct_double=True, include_stepwise_xe_plus=True, include_xe3=True),
         dielectric=DielectricWallConfig(enabled=True, relative_permittivity=layout.wall_eps_r, backing_potential_v=0.0, outer_radius_m=layout.diel_outer_radius_m),
         field_scheme=FieldSchemeConfig(gather="ec", semi_implicit_c=args.semi_implicit_c, relax_explicit_stability_gates=True, exact_ecsim=False, ecsim_solver="mg", shape_order=1, pusher_mode="boris"),
-        local_ecdi=LocalECDIConfig(enabled=True, c_ecdi=2.0, alpha_min=0.10, update_interval_steps=10),
+        local_ecdi=LocalECDIConfig(
+            enabled=True,
+            c_ecdi=0.22,
+            mach_saturation=0.5,
+            alpha_min=0.008,
+            alpha_max=0.16,
+            cusp_mirror_suppression=1.0,
+            relaxation_factor=0.05,
+            update_interval_steps=10,
+        ),
         sputtering=SputterConfig(enabled=True, material=layout.wall_material, wall_thickness_m=layout.wall_thickness_m),
         cut_cell=CutCellConfig(enabled=True),
         use_cuda_dsmc=True,
@@ -206,8 +216,18 @@ def main() -> int:
 
     print(f"[movie] Starting {args.design_id}: {n_frames} frames x {frame_steps} steps ({total_steps} total, dt={dt_s*1e12:.2f} ps, c={args.semi_implicit_c}, wr={args.max_weight_ratio})", flush=True)
     for fi in range(n_frames):
-        state = sim.run(steps=frame_steps)
+        sim.backend.reset_diagnostics()
+        state = sim.run(steps=frame_steps, accumulate_from_step=0)
         diag = _extract_cft_2d_diagnostics(sim.masks, state, field_map, psi, macro_weight=mw)
+        wdiag = sim.diagnostic_arrays()
+        if "phi_v" in wdiag and np.all(np.isfinite(wdiag["phi_v"])) and float(np.max(np.abs(wdiag["phi_v"]))) > 1.0:
+            diag["phi_v"] = np.asarray(wdiag["phi_v"], dtype=np.float64)
+        if "n_e_per_m3" in wdiag and np.all(np.isfinite(wdiag["n_e_per_m3"])) and float(np.max(wdiag["n_e_per_m3"])) > 1.0e10:
+            diag["n_e_m3"] = np.asarray(wdiag["n_e_per_m3"], dtype=np.float64)
+        if "n_i_per_m3" in wdiag and np.all(np.isfinite(wdiag["n_i_per_m3"])) and float(np.max(wdiag["n_i_per_m3"])) > 1.0e10:
+            diag["n_i_m3"] = np.asarray(wdiag["n_i_per_m3"], dtype=np.float64)
+        if "t_e_ev" in wdiag and np.all(np.isfinite(wdiag["t_e_ev"])) and float(np.max(wdiag["t_e_ev"])) > 0.1:
+            diag["t_e_ev"] = np.asarray(wdiag["t_e_ev"], dtype=np.float64)
         phi_frames.append(np.asarray(diag["phi_v"], dtype=np.float16))
         ne_frames.append(np.log10(np.maximum(diag["n_e_m3"], 1.0e10)).astype(np.float16))
         ni_frames.append(np.log10(np.maximum(diag["n_i_m3"], 1.0e10)).astype(np.float16))

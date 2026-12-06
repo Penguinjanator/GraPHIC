@@ -12,7 +12,7 @@ import sys
 import cft_revival as _core
 from cft_revival import pic2d
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __path__ = list(__path__) + list(_core.__path__)
 sys.modules.setdefault("graphic.pic2d", pic2d)
 __all__ = ["__version__", "pic2d"]

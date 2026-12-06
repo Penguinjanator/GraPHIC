@@ -23,6 +23,9 @@ from problems.cft_hempt import (
     build_cft_hempt_magnetic_field,
     resolve_cft_hempt_layout,
 )
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cleanv2_plot_helpers import draw_bfield_streamlines
 
 plt.rcParams.update({
     "font.family": "serif",
@@ -69,9 +72,7 @@ def _draw_thruster(ax, params: dict, *, annotate: bool = False, title: str = "")
         levels=np.linspace(0, 380, 24),
         cmap="YlGnBu", alpha=0.36, extend="max",
     )
-    psi_pos = np.abs(psi)
-    lvls = np.geomspace(max(float(np.percentile(psi_pos[psi_pos > 0], 18)), 1e-8), float(np.percentile(psi_pos, 96)), 14)
-    ax.contour(Z, R, psi_pos, levels=lvls, colors="#0369a1", linewidths=0.72, alpha=0.82)
+    draw_bfield_streamlines(ax, grid.z_m * 1e3, grid.r_m * 1e3, br, bz, color="#0369a1", density=1.10 if annotate else 0.90, linewidth=0.72, arrowsize=0.72, alpha=0.82, zorder=3)
 
     wp_z = [z * 1e3 for z, _ in lay.wall_profile_rz_m]
     wp_r = [r * 1e3 for _, r in lay.wall_profile_rz_m]
@@ -171,7 +172,7 @@ def _draw_thruster(ax, params: dict, *, annotate: bool = False, title: str = "")
             arrowprops=dict(arrowstyle="->", color="#9a3412", lw=0.9), zorder=8, bbox=halo,
         )
         ax.annotate(
-            "Side Cathode\n(outside housing)",
+            "Flush Neutralizer\n(inward $-v_z$, $z_{\\max}$)",
             xy=(0.5 * (cz0 + cz1), cr1),
             xytext=(44.5, 40.5), fontsize=7.3, fontweight="bold", color="#065f46",
             arrowprops=dict(arrowstyle="->", color="#065f46", lw=0.9), zorder=8, bbox=halo,
@@ -210,7 +211,7 @@ def make_fig0():
     })
     cf = _draw_thruster(
         ax_main, p_schem, annotate=True,
-        title="(a) 17D-to-27D Coupled Cut-Cell CFT/HEMPT Architecture (1:1 mm Scale)",
+        title="(a) 16D-to-26D Coupled Cut-Cell CFT/HEMPT Architecture (1:1 mm Scale)",
     )
     ax_main.set_xlabel("Axial coordinate $z$ (mm)")
     ax_main.set_ylabel("Radial coordinate $r$ (mm)")
@@ -239,9 +240,9 @@ def make_fig0():
         Rectangle((0, 0), 1, 1, facecolor="#f97316", alpha=0.86, edgecolor="#1e293b", lw=0.8, label=r"Aux exit ring ($\alpha_{\mathrm{aux}}, \Delta z_{M3}$)"),
         Rectangle((0, 0), 1, 1, facecolor="#fef08a", edgecolor="#334155", lw=0.9, label=r"$\mathrm{Al_2O_3}$ ceramic ($\varepsilon_r = 9.8$)"),
         Rectangle((0, 0), 1, 1, facecolor="#e2e8f0", edgecolor="#334155", lw=0.9, label=r"BN ceramic ($\varepsilon_r = 4.5$)"),
-        Rectangle((0, 0), 1, 1, facecolor="#10b981", alpha=0.92, edgecolor="#064e3b", lw=0.8, label="Side hollow cathode"),
+        Rectangle((0, 0), 1, 1, facecolor="#10b981", alpha=0.92, edgecolor="#064e3b", lw=0.8, label=r"Flush neutralizer ($z_{\max}$, $-v_z$)"),
         Line2D([0], [0], color="#dc2626", lw=3.2, label=r"Anode plane ($z=0,\ V_a,\ \dot{m}$)"),
-        Line2D([0], [0], color="#0369a1", lw=1.0, label=r"Amperian flux $\psi(r,z)$"),
+        Line2D([0], [0], color="#0369a1", lw=1.0, label=r"Directional Amperian $\mathbf{B}(r,z)$"),
         Line2D([0], [0], color="#64748b", lw=1.0, ls="--", label="Pinned exit plane ($j = 68$)"),
     ]
     ax_leg.legend(
