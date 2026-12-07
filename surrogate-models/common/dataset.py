@@ -44,6 +44,8 @@ class NormalizationStats:
     obj_std: Tensor
     phi_scale_by_va: bool = False
     log_obj_indices: tuple[int, ...] = ()
+    log10_eps_obj_indices: tuple[int, ...] = ()
+    log10_eps: float = 1.0e-4
 
     def save(self, path: str | Path) -> None:
         np.savez_compressed(
@@ -58,6 +60,8 @@ class NormalizationStats:
             obj_std=self.obj_std.cpu().numpy(),
             phi_scale_by_va=np.array(bool(self.phi_scale_by_va), dtype=np.bool_),
             log_obj_indices=np.array(self.log_obj_indices, dtype=np.int64),
+            log10_eps_obj_indices=np.array(self.log10_eps_obj_indices, dtype=np.int64),
+            log10_eps=np.array(float(self.log10_eps), dtype=np.float64),
         )
 
     @classmethod
@@ -70,7 +74,19 @@ class NormalizationStats:
         kwargs = {k: torch.from_numpy(z[k]).float() for k in tensor_keys}
         phi_scale = bool(z["phi_scale_by_va"].item()) if "phi_scale_by_va" in z.files else False
         log_idx = tuple(int(x) for x in z["log_obj_indices"].tolist()) if "log_obj_indices" in z.files else ()
-        return cls(**kwargs, phi_scale_by_va=phi_scale, log_obj_indices=log_idx)
+        log10_idx = (
+            tuple(int(x) for x in z["log10_eps_obj_indices"].tolist())
+            if "log10_eps_obj_indices" in z.files
+            else ()
+        )
+        log10_eps = float(z["log10_eps"].item()) if "log10_eps" in z.files else 1.0e-4
+        return cls(
+            **kwargs,
+            phi_scale_by_va=phi_scale,
+            log_obj_indices=log_idx,
+            log10_eps_obj_indices=log10_idx,
+            log10_eps=log10_eps,
+        )
 
 
 def _transform_targets(
@@ -80,6 +96,8 @@ def _transform_targets(
     *,
     phi_scale_by_va: bool = False,
     log_obj_indices: tuple[int, ...] = (),
+    log10_eps_obj_indices: tuple[int, ...] = (),
+    log10_eps: float = 1.0e-4,
 ) -> tuple[Tensor, Tensor]:
     tf = target_fields
     to = target_objectives
@@ -87,11 +105,14 @@ def _transform_targets(
         tf = tf.clone()
         va = global_params[0].clamp_min(1.0)
         tf[0] = tf[0] / va
-    if log_obj_indices:
+    if log_obj_indices or log10_eps_obj_indices:
         to = to.clone()
         for idx in log_obj_indices:
             if 0 <= idx < to.shape[0]:
                 to[idx] = torch.log1p(to[idx].clamp_min(0.0))
+        for idx in log10_eps_obj_indices:
+            if 0 <= idx < to.shape[0]:
+                to[idx] = torch.log10(to[idx].clamp_min(0.0) + float(log10_eps))
     return tf, to
 
 
@@ -100,6 +121,8 @@ def fit_normalization(
     *,
     phi_scale_by_va: bool = False,
     log_obj_indices: tuple[int, ...] = (),
+    log10_eps_obj_indices: tuple[int, ...] = (),
+    log10_eps: float = 1.0e-4,
 ) -> NormalizationStats:
     """Fit masked channel normalization strictly on training samples."""
     xs = torch.stack([s["grid_inputs"] for s in samples], dim=0)
@@ -114,6 +137,8 @@ def fit_normalization(
             s["global_params"],
             phi_scale_by_va=phi_scale_by_va,
             log_obj_indices=log_obj_indices,
+            log10_eps_obj_indices=log10_eps_obj_indices,
+            log10_eps=log10_eps,
         )
         tf_list.append(tf_t)
         to_list.append(to_t)
@@ -144,6 +169,8 @@ def fit_normalization(
         obj_std=o_std,
         phi_scale_by_va=phi_scale_by_va,
         log_obj_indices=tuple(int(i) for i in log_obj_indices),
+        log10_eps_obj_indices=tuple(int(i) for i in log10_eps_obj_indices),
+        log10_eps=float(log10_eps),
     )
 
 
@@ -154,6 +181,8 @@ def apply_normalization(sample: dict[str, Tensor], stats: NormalizationStats) ->
         sample["global_params"],
         phi_scale_by_va=stats.phi_scale_by_va,
         log_obj_indices=stats.log_obj_indices,
+        log10_eps_obj_indices=stats.log10_eps_obj_indices,
+        log10_eps=stats.log10_eps,
     )
     out = {
         "grid_inputs": (sample["grid_inputs"] - stats.input_mean[:, None, None]) / stats.input_std[:, None, None],

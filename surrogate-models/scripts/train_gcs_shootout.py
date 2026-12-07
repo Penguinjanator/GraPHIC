@@ -383,13 +383,18 @@ def _evaluate_full(
             obj_abs_norm += float((on_p - on_t).abs().mean(dim=-1).sum())
             op_phys = on_p * o_std + o_mean
             ot_phys = on_t * o_std + o_mean
-            if stats.log_obj_indices:
+            if stats.log_obj_indices or stats.log10_eps_obj_indices:
                 op_phys = op_phys.clone()
                 ot_phys = ot_phys.clone()
                 for li in stats.log_obj_indices:
                     if 0 <= li < op_phys.shape[1]:
                         op_phys[:, li] = torch.expm1(op_phys[:, li].clamp(-5.0, 12.0)).clamp_min(0.0)
                         ot_phys[:, li] = torch.expm1(ot_phys[:, li].clamp(-5.0, 12.0)).clamp_min(0.0)
+                for li in stats.log10_eps_obj_indices:
+                    if 0 <= li < op_phys.shape[1]:
+                        eps = float(stats.log10_eps)
+                        op_phys[:, li] = (torch.pow(10.0, op_phys[:, li].clamp(-5.0, 5.0)) - eps).clamp_min(0.0)
+                        ot_phys[:, li] = (torch.pow(10.0, ot_phys[:, li].clamp(-5.0, 5.0)) - eps).clamp_min(0.0)
             preds_o.append(op_phys.cpu().numpy())
             targs_o.append(ot_phys.cpu().numpy())
             gp_raw = (batch.global_params.float() * p_std + p_mean).cpu().numpy()
@@ -762,7 +767,8 @@ def main() -> int:
     ap.add_argument("--phi-channel-weight", type=float, default=1.0, help="Relative field loss weight on channel 0 (phi)")
     ap.add_argument("--warmup-epochs", type=int, default=0, help="Linear LR warmup epochs before cosine decay")
     ap.add_argument("--save-best", action="store_true", help="Restore best validation checkpoint before final eval/save")
-    ap.add_argument("--physics-derived-heads", action="store_true", help="Train on 4 fundamental observables [T, Ia, th90, erosion] with log1p on (0,1,3) and derive Isp, eta_a, wall_life analytically")
+    ap.add_argument("--physics-derived-heads", action="store_true", help="Train on 4 fundamental observables [T, Ia, th90, erosion] and derive Isp, eta_a, wall_life analytically")
+    ap.add_argument("--erosion-log10-eps", type=float, default=None, help="If set (e.g. 1e-4), transform wall erosion with log10(er + eps) instead of log1p(er) for full multi-decade resolution")
     args = ap.parse_args()
 
     work = Path("/tmp/surrogate_work")
@@ -806,8 +812,15 @@ def main() -> int:
     sp_path.write_text(json.dumps(split_manifest, indent=2))
     _upload_file(sp_path, f"{args.gcs_out.rstrip('/')}/telemetry/split_manifest.json")
 
+    log10_eps_obj_indices: tuple[int, ...] = ()
+    log10_eps = 1.0e-4
     if args.physics_derived_heads:
-        log_obj_indices: tuple[int, ...] = (0, 1, 3)
+        if args.erosion_log10_eps is not None:
+            log_obj_indices: tuple[int, ...] = (0, 1)
+            log10_eps_obj_indices = (3,)
+            log10_eps = float(args.erosion_log10_eps)
+        else:
+            log_obj_indices = (0, 1, 3)
     elif args.log_skewed_objectives:
         log_obj_indices = (3, 5)
     else:
@@ -825,6 +838,8 @@ def main() -> int:
         train_raw,
         phi_scale_by_va=bool(args.normalize_phi_by_va),
         log_obj_indices=log_obj_indices,
+        log10_eps_obj_indices=log10_eps_obj_indices,
+        log10_eps=log10_eps,
     )
     stats_path = out_dir / "norm_stats.npz"
     stats.save(stats_path)
@@ -884,6 +899,8 @@ def main() -> int:
                 "num_objectives": int(train_raw[0]["target_objectives"].shape[0]),
                 "phi_scale_by_va": bool(args.normalize_phi_by_va),
                 "log_obj_indices": list(log_obj_indices),
+                "log10_eps_obj_indices": list(log10_eps_obj_indices),
+                "log10_eps": float(log10_eps),
                 "physics_derived_heads": bool(args.physics_derived_heads),
                 "result": res.to_dict(),
                 "extended": ext,
