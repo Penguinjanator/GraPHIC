@@ -49,6 +49,49 @@ CFT_OBJECTIVE_NAMES = (
     "anode_efficiency_pct",
     "wall_lifetime_khr",
 )
+CFT_FUNDAMENTAL_NAMES = (
+    "thrust_mn",
+    "anode_current_a",
+    "theta_90_deg",
+    "wall_erosion_mm_khr",
+)
+CFT_DERIVED_EVAL_NAMES = (
+    "thrust_mn",
+    "anode_isp_s",
+    "theta_90_deg",
+    "wall_erosion_mm_khr",
+    "anode_efficiency_pct",
+    "wall_lifetime_khr",
+    "anode_current_a",
+)
+
+XENON_MASS_KG = 2.1801714e-25
+ATOMS_PER_S_PER_SCCM = 4.477962e17
+SCCM_XE_TO_KG_S = ATOMS_PER_S_PER_SCCM * XENON_MASS_KG
+G0_M_S2 = 9.80665
+
+
+def _derive_cft_objectives_from_fundamental(
+    fund: np.ndarray,
+    va_v: np.ndarray,
+    mdot_sccm: np.ndarray,
+    wall_t_mm: np.ndarray,
+) -> np.ndarray:
+    """Analytically compute [T, Isp, th90, erosion, eta_a, wall_life, I_a] from
+    the 4 fundamental physical observables [T_mn, I_a, th90, erosion_mm_khr] via
+    exact conservation laws (momentum, energy, Yamamura sputter breakthrough)."""
+    t_mn = np.maximum(fund[:, 0], 0.0)
+    ia_a = np.maximum(fund[:, 1], 0.05)
+    th90 = fund[:, 2]
+    er = np.maximum(fund[:, 3], 0.0)
+
+    mdot_kg_s = np.maximum(mdot_sccm, 1.0e-4) * SCCM_XE_TO_KG_S
+    t_n = t_mn * 1.0e-3
+    isp_s = t_n / np.maximum(mdot_kg_s * G0_M_S2, 1.0e-12)
+    pa_w = np.maximum(np.maximum(va_v, 1.0) * ia_a, 1.0)
+    eta_pct = 100.0 * (t_n * t_n) / np.maximum(2.0 * mdot_kg_s * pa_w, 1.0e-12)
+    life_capped = np.where(er > 1.0e-9, np.minimum(100.0, wall_t_mm / np.maximum(er, 1.0e-9)), 100.0)
+    return np.stack([t_mn, isp_s, th90, er, eta_pct, life_capped, ia_a], axis=1)
 
 
 class _MemDataset(torch.utils.data.Dataset):
@@ -192,6 +235,8 @@ def _upload_file(local_path: Path, gcs_uri: str) -> None:
 def _load_episodes(
     local_dir: Path,
     max_samples: int | None = None,
+    *,
+    physics_derived_heads: bool = False,
 ) -> tuple[list[str], list[dict[str, torch.Tensor]]]:
     paths = sorted(local_dir.glob("*.npz"))
     if max_samples is not None:
@@ -200,15 +245,19 @@ def _load_episodes(
     ids: list[str] = []
     samples: list[dict[str, torch.Tensor]] = []
     bad = 0
+    obj_key = "fundamental_objectives" if physics_derived_heads else "target_objectives"
     for p in paths:
         try:
             with np.load(p) as z:
+                if obj_key not in z.files:
+                    bad += 1
+                    continue
                 item = {
                     "grid_inputs": torch.from_numpy(np.asarray(z["grid_inputs"], dtype=np.float32)),
                     "plasma_mask": torch.from_numpy(np.asarray(z["plasma_mask"], dtype=np.float32)),
                     "target_fields": torch.from_numpy(np.asarray(z["target_fields"], dtype=np.float32)),
                     "global_params": torch.from_numpy(np.asarray(z["global_params"], dtype=np.float32)),
-                    "target_objectives": torch.from_numpy(np.asarray(z["target_objectives"], dtype=np.float32)),
+                    "target_objectives": torch.from_numpy(np.asarray(z[obj_key], dtype=np.float32)),
                 }
             if all(torch.isfinite(v).all() for v in item.values()):
                 ids.append(p.stem)
@@ -244,6 +293,7 @@ def _evaluate_full(
     batch_size: int,
     *,
     collect_arrays: bool = False,
+    physics_derived_heads: bool = False,
 ) -> tuple[dict[str, Any], dict[str, np.ndarray] | None]:
     model.eval()
     loader = torch.utils.data.DataLoader(
@@ -256,6 +306,8 @@ def _evaluate_full(
     t_mean = stats.target_mean.to(dev)[None, :, None, None]
     o_std = stats.obj_std.to(dev)[None, :]
     o_mean = stats.obj_mean.to(dev)[None, :]
+    p_std = stats.param_std.to(dev)[None, :]
+    p_mean = stats.param_mean.to(dev)[None, :]
     in_std4 = stats.input_std[4].to(dev)
     in_mean4 = stats.input_mean[4].to(dev)
     p_std0 = stats.param_std[0].to(dev)
@@ -275,6 +327,7 @@ def _evaluate_full(
 
     preds_o: list[np.ndarray] = []
     targs_o: list[np.ndarray] = []
+    gparams_phys: list[np.ndarray] = []
     per_sample_rel_l2: list[np.ndarray] = []
     sample_preds_f: list[np.ndarray] = []
     sample_targs_f: list[np.ndarray] = []
@@ -339,6 +392,8 @@ def _evaluate_full(
                         ot_phys[:, li] = torch.expm1(ot_phys[:, li].clamp(-5.0, 12.0)).clamp_min(0.0)
             preds_o.append(op_phys.cpu().numpy())
             targs_o.append(ot_phys.cpu().numpy())
+            gp_raw = (batch.global_params.float() * p_std + p_mean).cpu().numpy()
+            gparams_phys.append(gp_raw)
 
         if collect_arrays:
             se = (((pred_p - targ_p) ** 2) * mask).sum(dim=(2, 3))
@@ -364,22 +419,48 @@ def _evaluate_full(
         for i in range(c_out)
     }
 
-    yp = np.concatenate(preds_o, axis=0)
-    yt = np.concatenate(targs_o, axis=0)
+    yp_raw = np.concatenate(preds_o, axis=0)
+    yt_raw = np.concatenate(targs_o, axis=0)
+    gp_all = np.concatenate(gparams_phys, axis=0)
+    if physics_derived_heads:
+        yp = _derive_cft_objectives_from_fundamental(yp_raw, gp_all[:, 0], gp_all[:, 1], gp_all[:, 9])
+        yt = _derive_cft_objectives_from_fundamental(yt_raw, gp_all[:, 0], gp_all[:, 1], gp_all[:, 9])
+        eval_names = CFT_DERIVED_EVAL_NAMES
+    else:
+        yp = yp_raw
+        yt = yt_raw
+        eval_names = CFT_OBJECTIVE_NAMES[: yt.shape[1]]
+
     obj_metrics: dict[str, dict[str, float]] = {}
     per_obj_mae: dict[str, float] = {}
-    for i, name in enumerate(CFT_OBJECTIVE_NAMES[: yt.shape[1]]):
+    for i, name in enumerate(eval_names):
         ss_res = float(np.sum((yt[:, i] - yp[:, i]) ** 2))
         ss_tot = float(np.sum((yt[:, i] - np.mean(yt[:, i])) ** 2))
         r2 = 1.0 - ss_res / max(ss_tot, 1e-12)
         rho, _ = spearmanr(yt[:, i], yp[:, i])
         mae = float(np.mean(np.abs(yt[:, i] - yp[:, i])))
+        medae = float(np.median(np.abs(yt[:, i] - yp[:, i])))
         per_obj_mae[name] = round(mae, 5)
-        obj_metrics[name] = {
+        entry: dict[str, float] = {
             "r2": round(float(r2), 4),
             "spearman_rho": round(float(rho), 4),
             "mae": round(mae, 5),
+            "medae": round(medae, 5),
         }
+        if name == "wall_erosion_mm_khr":
+            lt = np.log1p(np.maximum(yt[:, i], 0.0))
+            lp = np.log1p(np.maximum(yp[:, i], 0.0))
+            entry["log1p_r2"] = round(float(1.0 - np.sum((lt - lp) ** 2) / max(float(np.sum((lt - lt.mean()) ** 2)), 1e-12)), 4)
+        if name == "wall_lifetime_khr":
+            wt = np.maximum(gp_all[:, 9], 0.1)
+            er_t = np.maximum(yt[:, 3], 1.0e-4)
+            er_p = np.maximum(yp[:, 3], 1.0e-4)
+            lt10 = np.log10(wt / er_t)
+            lp10 = np.log10(wt / er_p)
+            entry["uncapped_log10_r2"] = round(float(1.0 - np.sum((lt10 - lp10) ** 2) / max(float(np.sum((lt10 - lt10.mean()) ** 2)), 1e-12)), 4)
+            entry["pass_2khr_acc"] = round(float(np.mean((wt / er_t >= 2.0) == (wt / er_p >= 2.0))), 4)
+            entry["pass_5khr_acc"] = round(float(np.mean((wt / er_t >= 5.0) == (wt / er_p >= 5.0))), 4)
+        obj_metrics[name] = entry
 
     metrics = {
         "infer_ms_per_sample": round(infer_ms, 4),
@@ -410,12 +491,16 @@ def _evaluate_full(
         arrays = {
             "val_pred_objectives": yp.astype(np.float32),
             "val_true_objectives": yt.astype(np.float32),
+            "val_global_params": gp_all.astype(np.float32),
             "val_per_sample_rel_l2": rl2_all.astype(np.float32),
             "diagnostic_indices": pick.astype(np.int32),
             "diagnostic_pred_fields": all_pf[pick],
             "diagnostic_true_fields": all_tf[pick],
             "diagnostic_masks": all_mk[pick],
         }
+        if physics_derived_heads:
+            arrays["val_pred_fundamental"] = yp_raw.astype(np.float32)
+            arrays["val_true_fundamental"] = yt_raw.astype(np.float32)
     return metrics, arrays
 
 
@@ -438,6 +523,7 @@ def _train_with_full_telemetry(
     phi_channel_weight: float = 1.0,
     warmup_epochs: int = 0,
     save_best: bool = False,
+    physics_derived_heads: bool = False,
 ) -> tuple[torch.nn.Module, ShootoutResult, dict[str, Any], dict[str, Any]]:
     torch.manual_seed(seed)
     use_cuda = torch.cuda.is_available()
@@ -535,7 +621,15 @@ def _train_with_full_telemetry(
             row[f"train_{k}"] = round(v / max(n_batches, 1), 6)
 
         if epoch == 1 or epoch % eval_every == 0 or epoch == epochs:
-            vm, _ = _evaluate_full(model, val_ds, stats, dev, batch_size, collect_arrays=False)
+            vm, _ = _evaluate_full(
+                model,
+                val_ds,
+                stats,
+                dev,
+                batch_size,
+                collect_arrays=False,
+                physics_derived_heads=physics_derived_heads,
+            )
             row["val_field_rmse"] = vm["val_field_rmse"]
             row["val_sheath_rmse"] = vm["val_sheath_rmse"]
             row["val_objective_mae"] = vm["val_objective_mae"]
@@ -549,7 +643,8 @@ def _train_with_full_telemetry(
                 f"[{method}] ep {epoch:3d}/{epochs} | loss={last_loss:.4f} | "
                 f"val_rmse={vm['val_field_rmse']:.4f} | phi_L2={vm['field_rel_l2']['phi_v']:.4f} | "
                 f"T_R2={vm['objective_metrics']['thrust_mn']['r2']:.4f} | "
-                f"Isp_R2={vm['objective_metrics']['anode_isp_s']['r2']:.4f} | "
+                f"eta_R2={vm['objective_metrics']['anode_efficiency_pct']['r2']:.4f} | "
+                f"er_rho={vm['objective_metrics']['wall_erosion_mm_khr']['spearman_rho']:.4f} | "
                 f"{row['samples_per_s']:.0f} samp/s",
                 flush=True,
             )
@@ -565,7 +660,15 @@ def _train_with_full_telemetry(
     if save_best and best_state is not None:
         model.load_state_dict(best_state)
         print(f"[{method}] Restored best validation checkpoint from epoch {best_epoch} (score={best_score:.5f})", flush=True)
-    final_metrics, arrays = _evaluate_full(model, val_ds, stats, dev, batch_size, collect_arrays=True)
+    final_metrics, arrays = _evaluate_full(
+        model,
+        val_ds,
+        stats,
+        dev,
+        batch_size,
+        collect_arrays=True,
+        physics_derived_heads=physics_derived_heads,
+    )
     final_metrics["best_epoch"] = best_epoch
     peak_vram_mb = (torch.cuda.max_memory_allocated(dev) / (1024.0 ** 2)) if use_cuda else 0.0
 
@@ -628,7 +731,8 @@ def _train_with_full_telemetry(
         np.savez_compressed(
             pred_npz,
             val_design_ids=np.array(val_ids),
-            objective_names=np.array(CFT_OBJECTIVE_NAMES),
+            objective_names=np.array(CFT_DERIVED_EVAL_NAMES if physics_derived_heads else CFT_OBJECTIVE_NAMES),
+            fundamental_names=np.array(CFT_FUNDAMENTAL_NAMES),
             channel_names=np.array(DEFAULT_TARGET_CHANNELS),
             val_is_grounded=grd_flags,
             **arrays,
@@ -658,6 +762,7 @@ def main() -> int:
     ap.add_argument("--phi-channel-weight", type=float, default=1.0, help="Relative field loss weight on channel 0 (phi)")
     ap.add_argument("--warmup-epochs", type=int, default=0, help="Linear LR warmup epochs before cosine decay")
     ap.add_argument("--save-best", action="store_true", help="Restore best validation checkpoint before final eval/save")
+    ap.add_argument("--physics-derived-heads", action="store_true", help="Train on 4 fundamental observables [T, Ia, th90, erosion] with log1p on (0,1,3) and derive Isp, eta_a, wall_life analytically")
     args = ap.parse_args()
 
     work = Path("/tmp/surrogate_work")
@@ -666,7 +771,11 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     _download_gcs_dir(args.gcs_episodes, ep_dir)
-    ids, samples = _load_episodes(ep_dir, max_samples=args.max_samples)
+    ids, samples = _load_episodes(
+        ep_dir,
+        max_samples=args.max_samples,
+        physics_derived_heads=bool(args.physics_derived_heads),
+    )
 
     rng = np.random.default_rng(args.seed)
     order = rng.permutation(len(samples))
@@ -697,7 +806,12 @@ def main() -> int:
     sp_path.write_text(json.dumps(split_manifest, indent=2))
     _upload_file(sp_path, f"{args.gcs_out.rstrip('/')}/telemetry/split_manifest.json")
 
-    log_obj_indices = (3, 5) if args.log_skewed_objectives else ()
+    if args.physics_derived_heads:
+        log_obj_indices: tuple[int, ...] = (0, 1, 3)
+    elif args.log_skewed_objectives:
+        log_obj_indices = (3, 5)
+    else:
+        log_obj_indices = ()
     if args.grounded_weight != 1.0:
         n_grd = 0
         for s in train_raw:
@@ -749,6 +863,7 @@ def main() -> int:
             phi_channel_weight=args.phi_channel_weight,
             warmup_epochs=args.warmup_epochs,
             save_best=args.save_best,
+            physics_derived_heads=bool(args.physics_derived_heads),
         )
         results.append(res)
         extended[method] = ext
@@ -769,6 +884,7 @@ def main() -> int:
                 "num_objectives": int(train_raw[0]["target_objectives"].shape[0]),
                 "phi_scale_by_va": bool(args.normalize_phi_by_va),
                 "log_obj_indices": list(log_obj_indices),
+                "physics_derived_heads": bool(args.physics_derived_heads),
                 "result": res.to_dict(),
                 "extended": ext,
             },

@@ -506,11 +506,122 @@ def _signed_distance_piecewise_channel(
     return (sdf_m / scale).astype(np.float32)
 
 
+def integrate_steady_trajectory(
+    trajectory: list[dict[str, Any]],
+    params: dict[str, Any],
+    *,
+    z_exit_m: float | None = None,
+    plume_length_m: float | None = None,
+) -> dict[str, float]:
+    """First-principles post-ignition steady-state trajectory integrator.
+
+    Eliminates three systematic measurement artifacts using universal conservation laws:
+    1. Far-field momentum flux: uses pure right-boundary ``thrust_exit_mn`` once populated
+       (falling back to ``thrust_slab_mn`` only if the exit boundary is unpopulated),
+       removing the upward-biased ``max(t_slab, t_exit)`` discontinuous switch.
+    2. Post-ignition steady window ``[t0, t_end]``: gates on the first crossing of 50% of
+       the late-time (final 2.0 us) thrust level, clamped to ``[t_end - 6.0, t_end - 2.0]``
+       so breathing-mode runs average over up to 6 us without diluting slow igniters.
+    3. Causal ballistic time-of-flight (TOF) phase alignment: pairs far-field ``T_exit``
+       over ``[t0, t_end]`` with anode current ``I_a`` over the retarded window
+       ``[t0 - tau_plume, t_end - tau_plume]``, where ``tau_plume = L_plume / sqrt(2 e V_a / m_Xe)``
+       is the exact parameter-free Xe+ ballistic transit time across the plume.
+    """
+    t = np.array([float(pt["t_us"]) for pt in trajectory], dtype=np.float64)
+    t_exit = np.array([float(pt.get("thrust_exit_mn", pt["thrust_mn"])) for pt in trajectory], dtype=np.float64)
+    t_slab = np.array([float(pt.get("thrust_slab_mn", pt["thrust_mn"])) for pt in trajectory], dtype=np.float64)
+    ia = np.array([float(pt["anode_current_a"]) for pt in trajectory], dtype=np.float64)
+    ib = np.array([float(pt.get("beam_current_a", 0.0)) for pt in trajectory], dtype=np.float64)
+    th90 = np.array([float(pt["theta_90_deg"]) for pt in trajectory], dtype=np.float64)
+
+    dt = np.maximum(np.diff(np.concatenate([[0.0], t])), 1.0e-9)
+    t_starts = t - dt
+    t_ends = t
+    t_end = float(t[-1])
+
+    tail_mask = t >= (t_end - 2.0 - 1.0e-6)
+    if int(tail_mask.sum()) < 2:
+        tail_mask[-min(4, len(t)) :] = True
+
+    use_exit = float(np.mean(t_exit[tail_mask])) >= 1.0e-3
+    t_series = t_exit if use_exit else t_slab
+    t_tail_ref = float(np.mean(t_series[tail_mask]))
+
+    if t_tail_ref > 1.0e-3:
+        above = np.where(t_series >= 0.5 * t_tail_ref)[0]
+        t_ign = float(t_starts[above[0]]) if above.size > 0 else max(0.0, t_end - 2.0)
+    else:
+        t_ign = max(0.0, t_end - 2.0)
+
+    t0 = min(max(t_ign, t_end - 6.0), max(0.0, t_end - 2.0))
+
+    def _win_avg(vals: np.ndarray, a: float, b: float) -> float:
+        if b <= a + 1.0e-9:
+            return float(vals[-1])
+        ov = np.maximum(0.0, np.minimum(t_ends, b) - np.maximum(t_starts, a))
+        wsum = float(ov.sum())
+        if wsum <= 1.0e-9:
+            return float(vals[-1])
+        return float(np.dot(vals, ov) / wsum)
+
+    if z_exit_m is None:
+        z_exit_m = (
+            float(params.get("l_stage1_mm", 15.0))
+            + float(params.get("l_stage2_mm", 15.0))
+            + float(params.get("l_stage3_mm", 15.0))
+        ) * 1.0e-3
+    if plume_length_m is None:
+        plume_length_m = z_exit_m * (36.0 / 44.0)
+
+    v_anode = float(params["v_anode_v"])
+    v_beam = math.sqrt(2.0 * ELEMENTARY_CHARGE_C * max(v_anode, 50.0) / XENON_MASS_KG)
+    tau_plume_us = (plume_length_m / v_beam) * 1.0e6
+
+    ia_b = max(0.5, t_end - tau_plume_us)
+    ia_a = max(0.0, t0 - tau_plume_us)
+    if ia_b <= ia_a + 0.5:
+        ia_a = max(0.0, ia_b - max(2.0, t_end - t0))
+
+    thrust_mn = _win_avg(t_series, t0, t_end)
+    i_anode_a = max(_win_avg(ia, ia_a, ia_b), 0.05)
+    i_beam_a = _win_avg(ib, t0, t_end)
+    theta_90_deg = _win_avg(th90, t0, t_end)
+    erosion_mm_khr = max(0.0, float(trajectory[-1].get("wall_erosion_mm_khr", 0.0)))
+
+    mdot_kg_s = float(params["mass_flow_sccm"]) * ATOMS_PER_S_PER_SCCM * XENON_MASS_KG
+    thrust_n = thrust_mn * 1.0e-3
+    anode_isp_s = thrust_n / max(mdot_kg_s * G0_M_S2, 1.0e-12)
+    p_anode_w = max(v_anode * i_anode_a, 1.0)
+    anode_eff_pct = 100.0 * (thrust_n * thrust_n) / max(2.0 * mdot_kg_s * p_anode_w, 1.0e-12)
+
+    wall_t_mm = float(params.get("wall_thickness_mm", 3.0))
+    lifetime_khr = min(100.0, wall_t_mm / erosion_mm_khr) if erosion_mm_khr > 1.0e-9 else 100.0
+    lifetime_uncapped_khr = wall_t_mm / max(erosion_mm_khr, 1.0e-6)
+
+    return {
+        "thrust_mn": thrust_mn,
+        "anode_current_a": i_anode_a,
+        "beam_current_a": i_beam_a,
+        "anode_power_w": p_anode_w,
+        "anode_isp_s": anode_isp_s,
+        "anode_efficiency_pct": anode_eff_pct,
+        "theta_90_deg": theta_90_deg,
+        "wall_erosion_mm_khr": erosion_mm_khr,
+        "wall_lifetime_khr": lifetime_khr,
+        "wall_lifetime_uncapped_khr": lifetime_uncapped_khr,
+        "steady_t0_us": t0,
+        "steady_window_us": t_end - t0,
+        "tau_plume_us": tau_plume_us,
+    }
+
+
 def _build_surrogate_episode_cft(
     diag: dict[str, Any],
     layout: CFTHemptLayout,
     params: dict[str, Any],
     all_obj: dict[str, float],
+    *,
+    anode_current_a: float | None = None,
 ) -> dict[str, np.ndarray]:
     r_m = np.asarray(diag["r_m"], dtype=np.float64)
     z_m = np.asarray(diag["z_m"], dtype=np.float64)
@@ -579,13 +690,24 @@ def _build_surrogate_episode_cft(
         ],
         dtype=np.float32,
     )
-    return {
+    out: dict[str, np.ndarray] = {
         "grid_inputs": grid_inputs,
         "plasma_mask": plasma_mask[None, ...],
         "target_fields": target_fields,
         "global_params": global_params,
         "target_objectives": target_objectives,
     }
+    if anode_current_a is not None:
+        out["fundamental_objectives"] = np.array(
+            [
+                float(all_obj["thrust_mn"]),
+                float(anode_current_a),
+                float(all_obj["theta_90_deg"]),
+                float(all_obj["wall_erosion_mm_khr"]),
+            ],
+            dtype=np.float32,
+        )
+    return out
 
 
 def _extract_cft_2d_diagnostics(
@@ -1150,10 +1272,10 @@ class CFTHemptMDOProblem:
                     d_ex_ions = ex_ions_c
                     t_exit = max(0.0, pz_ex_c / t_cur)
                     ia_win = max((an_e_c - an_i_c) * ELEMENTARY_CHARGE_C * mw / t_cur, 0.0)
-                t_n = max(t_slab, t_exit) if d_ex_ions >= 20 else t_slab
+                t_n = t_exit if d_ex_ions >= 20 else t_slab
                 ia_a = max(ia_win, ib_a * 1.15, 0.05)
                 pa_w = max(v_anode * ia_a, 1.0)
-                eta_p = min(99.0, 100.0 * (t_n * t_n) / max(2.0 * mdot_kg_s * pa_w, 1.0e-12))
+                eta_p = 100.0 * (t_n * t_n) / max(2.0 * mdot_kg_s * pa_w, 1.0e-12)
                 plume_mask = (ions_c.z_m > layout.z_exit_m + 0.15 * z_plume) & (ions_c.vz_m_per_s > 0.0)
                 if np.any(plume_mask):
                     vp = np.hypot(ions_c.vr_m_per_s[plume_mask], ions_c.vt_m_per_s[plume_mask])
@@ -1259,20 +1381,25 @@ class CFTHemptMDOProblem:
                 if "t_e_ev" in wdiag and np.all(np.isfinite(wdiag["t_e_ev"])):
                     diag["t_e_ev"] = np.asarray(wdiag["t_e_ev"], dtype=np.float64)
 
-            # For multi-microsecond tier1/tier2 runs, time-average over the final ~1.0 us
-            # (last 4 chunks) to eliminate single-snapshot PIC shot noise and startup dilution.
+            # For multi-microsecond tier1/tier2 runs, integrate pure far-field T_exit over the
+            # post-ignition steady window paired with ballistic TOF-aligned anode current I_a.
             if len(trajectory) >= 4:
-                tail = trajectory[-4:]
-                thrust_mn = float(np.mean([pt["thrust_mn"] for pt in tail]))
+                steady = integrate_steady_trajectory(
+                    trajectory,
+                    params,
+                    z_exit_m=layout.z_exit_m,
+                    plume_length_m=layout.plume_length_m,
+                )
+                thrust_mn = steady["thrust_mn"]
                 thrust_n = thrust_mn * 1.0e-3
-                anode_isp_s = float(np.mean([pt["anode_isp_s"] for pt in tail]))
-                i_anode_a = float(np.mean([pt["anode_current_a"] for pt in tail]))
-                i_beam_a = float(np.mean([pt["beam_current_a"] for pt in tail]))
-                p_anode_w = max(v_anode * i_anode_a, 1.0)
-                anode_eff_pct = min(99.0, 100.0 * (thrust_n * thrust_n) / max(2.0 * mdot_kg_s * p_anode_w, 1.0e-12))
-                theta_90_deg = float(np.mean([pt["theta_90_deg"] for pt in tail]))
-                erosion_mm_khr = float(tail[-1]["wall_erosion_mm_khr"])
-                lifetime_khr = float(tail[-1]["wall_lifetime_khr"])
+                anode_isp_s = steady["anode_isp_s"]
+                i_anode_a = steady["anode_current_a"]
+                i_beam_a = steady["beam_current_a"]
+                p_anode_w = steady["anode_power_w"]
+                anode_eff_pct = steady["anode_efficiency_pct"]
+                theta_90_deg = steady["theta_90_deg"]
+                erosion_mm_khr = steady["wall_erosion_mm_khr"]
+                lifetime_khr = steady["wall_lifetime_khr"]
             else:
                 # Extract plume thrust, beam current, anode Isp, efficiency, and theta_90 divergence
                 ions = state.ions
@@ -1357,7 +1484,7 @@ class CFTHemptMDOProblem:
                 "wall_lifetime_khr": lifetime_khr,
             }
             cv = self.space.total_constraint_violation(constraints)
-            episode = _build_surrogate_episode_cft(diag, layout, params, all_obj)
+            episode = _build_surrogate_episode_cft(diag, layout, params, all_obj, anode_current_a=i_anode_a)
 
             diag_out: dict[str, Any] = {
                 "steps": n_steps,
