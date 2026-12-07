@@ -7,6 +7,7 @@ the GCP PIC verification plan.json and pre-registered v3 ensemble predictions.""
 
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import json
 import sys
@@ -33,6 +34,7 @@ from problems.cft_hempt import (  # noqa: E402
     XENON_MASS_KG,
 )
 from scripts.build_stage4a_full_plan import _build_single_input, _decode_27d  # noqa: E402
+from scripts.train_stability_classifier import extract_stability_features, predict_stability  # noqa: E402
 
 SCCM_XE_TO_KG_S = ATOMS_PER_S_PER_SCCM * XENON_MASS_KG
 
@@ -129,6 +131,11 @@ def _score_model(
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--stability-model", default="out/surrogate_s4a_clean_log10_ft/stability_classifier.pt")
+    ap.add_argument("--min-p-stable", type=float, default=0.78, help="Minimum calibrated P(stable) gate for candidate selection (0 to disable)")
+    args = ap.parse_args()
+
     t0 = time.perf_counter()
     problem = CFTHempt27DMDOProblem()
     d = len(problem.space.variables)
@@ -247,8 +254,21 @@ def main() -> int:
                     if got == k:
                         break
 
+    # Optional calibrated P(stable) potential-guard gate (pre-PIC filter!)
+    stab_path = REPO_ROOT / args.stability_model
+    p_stable_all = np.ones(n_pool, dtype=np.float32)
+    if args.min_p_stable > 0.0 and stab_path.is_file():
+        stab_ckpt = torch.load(stab_path, map_location="cpu", weights_only=False)
+        feats = np.stack([extract_stability_features(p) for p in pool], axis=0)
+        p_st, _ = predict_stability(stab_ckpt, feats)
+        p_stable_all = p_st.astype(np.float32)
+        n_pass = int((p_stable_all >= args.min_p_stable).sum())
+        print(f"[v3-inv] Applied P(stable) >= {args.min_p_stable:.2f} gate: {n_pass}/{n_pool} shortlisted candidates pass", flush=True)
+
     for vlo, vhi in v_bins:
-        in_bin = [i for i in range(n_pool) if vlo <= pool[i]["v_anode_v"] < vhi]
+        in_bin = [i for i in range(n_pool) if vlo <= pool[i]["v_anode_v"] < vhi and p_stable_all[i] >= args.min_p_stable]
+        if len(in_bin) < 20:
+            in_bin = sorted([i for i in range(n_pool) if vlo <= pool[i]["v_anode_v"] < vhi], key=lambda i: p_stable_all[i], reverse=True)[:40]
         # Strictly grounded consensus: mean p85 <= 0.25 AND worst member <= 0.30
         grd = [i for i in in_bin if p85_mean[i] <= 0.25 and p85_max[i] <= 0.31]
         if len(grd) < 20:
