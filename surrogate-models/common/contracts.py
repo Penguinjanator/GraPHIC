@@ -87,6 +87,7 @@ class SurrogateBatch:
     point_coords: Tensor | None = None
     point_mask: Tensor | None = None
     target_points: Tensor | None = None
+    sample_weight: Tensor | None = None
     fidelity_id: str = "tier0_2d"
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -139,6 +140,7 @@ class SurrogateBatch:
             point_coords=_mv(self.point_coords),
             point_mask=_mv(self.point_mask),
             target_points=_mv(self.target_points),
+            sample_weight=_mv(self.sample_weight),
             fidelity_id=self.fidelity_id,
             metadata=self.metadata,
         )

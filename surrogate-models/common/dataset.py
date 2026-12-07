@@ -42,6 +42,8 @@ class NormalizationStats:
     param_std: Tensor
     obj_mean: Tensor
     obj_std: Tensor
+    phi_scale_by_va: bool = False
+    log_obj_indices: tuple[int, ...] = ()
 
     def save(self, path: str | Path) -> None:
         np.savez_compressed(
@@ -54,21 +56,69 @@ class NormalizationStats:
             param_std=self.param_std.cpu().numpy(),
             obj_mean=self.obj_mean.cpu().numpy(),
             obj_std=self.obj_std.cpu().numpy(),
+            phi_scale_by_va=np.array(bool(self.phi_scale_by_va), dtype=np.bool_),
+            log_obj_indices=np.array(self.log_obj_indices, dtype=np.int64),
         )
 
     @classmethod
     def load(cls, path: str | Path) -> "NormalizationStats":
         z = np.load(path)
-        return cls(**{k: torch.from_numpy(z[k]).float() for k in z.files})
+        tensor_keys = (
+            "input_mean", "input_std", "target_mean", "target_std",
+            "param_mean", "param_std", "obj_mean", "obj_std",
+        )
+        kwargs = {k: torch.from_numpy(z[k]).float() for k in tensor_keys}
+        phi_scale = bool(z["phi_scale_by_va"].item()) if "phi_scale_by_va" in z.files else False
+        log_idx = tuple(int(x) for x in z["log_obj_indices"].tolist()) if "log_obj_indices" in z.files else ()
+        return cls(**kwargs, phi_scale_by_va=phi_scale, log_obj_indices=log_idx)
 
 
-def fit_normalization(samples: Sequence[dict[str, Tensor]]) -> NormalizationStats:
+def _transform_targets(
+    target_fields: Tensor,
+    target_objectives: Tensor,
+    global_params: Tensor,
+    *,
+    phi_scale_by_va: bool = False,
+    log_obj_indices: tuple[int, ...] = (),
+) -> tuple[Tensor, Tensor]:
+    tf = target_fields
+    to = target_objectives
+    if phi_scale_by_va:
+        tf = tf.clone()
+        va = global_params[0].clamp_min(1.0)
+        tf[0] = tf[0] / va
+    if log_obj_indices:
+        to = to.clone()
+        for idx in log_obj_indices:
+            if 0 <= idx < to.shape[0]:
+                to[idx] = torch.log1p(to[idx].clamp_min(0.0))
+    return tf, to
+
+
+def fit_normalization(
+    samples: Sequence[dict[str, Tensor]],
+    *,
+    phi_scale_by_va: bool = False,
+    log_obj_indices: tuple[int, ...] = (),
+) -> NormalizationStats:
     """Fit masked channel normalization strictly on training samples."""
     xs = torch.stack([s["grid_inputs"] for s in samples], dim=0)
-    ys = torch.stack([s["target_fields"] for s in samples], dim=0)
     ms = torch.stack([s["plasma_mask"] for s in samples], dim=0)
     ps = torch.stack([s["global_params"] for s in samples], dim=0)
-    os_ = torch.stack([s["target_objectives"] for s in samples], dim=0)
+    tf_list: list[Tensor] = []
+    to_list: list[Tensor] = []
+    for s in samples:
+        tf_t, to_t = _transform_targets(
+            s["target_fields"],
+            s["target_objectives"],
+            s["global_params"],
+            phi_scale_by_va=phi_scale_by_va,
+            log_obj_indices=log_obj_indices,
+        )
+        tf_list.append(tf_t)
+        to_list.append(to_t)
+    ys = torch.stack(tf_list, dim=0)
+    os_ = torch.stack(to_list, dim=0)
 
     in_mean = xs.mean(dim=(0, 2, 3))
     in_std = xs.std(dim=(0, 2, 3)).clamp_min(1.0e-5)
@@ -92,17 +142,29 @@ def fit_normalization(samples: Sequence[dict[str, Tensor]]) -> NormalizationStat
         param_std=p_std,
         obj_mean=o_mean,
         obj_std=o_std,
+        phi_scale_by_va=phi_scale_by_va,
+        log_obj_indices=tuple(int(i) for i in log_obj_indices),
     )
 
 
 def apply_normalization(sample: dict[str, Tensor], stats: NormalizationStats) -> dict[str, Tensor]:
-    return {
+    tf_t, to_t = _transform_targets(
+        sample["target_fields"],
+        sample["target_objectives"],
+        sample["global_params"],
+        phi_scale_by_va=stats.phi_scale_by_va,
+        log_obj_indices=stats.log_obj_indices,
+    )
+    out = {
         "grid_inputs": (sample["grid_inputs"] - stats.input_mean[:, None, None]) / stats.input_std[:, None, None],
         "plasma_mask": sample["plasma_mask"],
-        "target_fields": (sample["target_fields"] - stats.target_mean[:, None, None]) / stats.target_std[:, None, None],
+        "target_fields": (tf_t - stats.target_mean[:, None, None]) / stats.target_std[:, None, None],
         "global_params": (sample["global_params"] - stats.param_mean) / stats.param_std,
-        "target_objectives": (sample["target_objectives"] - stats.obj_mean) / stats.obj_std,
+        "target_objectives": (to_t - stats.obj_mean) / stats.obj_std,
     }
+    if "sample_weight" in sample:
+        out["sample_weight"] = sample["sample_weight"]
+    return out
 
 
 def collate_surrogate_batch(
@@ -110,12 +172,18 @@ def collate_surrogate_batch(
     *,
     fidelity_id: str = "tier0_2d",
 ) -> SurrogateBatch:
+    sw = (
+        torch.stack([s["sample_weight"] for s in samples], dim=0)
+        if all("sample_weight" in s for s in samples)
+        else None
+    )
     return SurrogateBatch(
         global_params=torch.stack([s["global_params"] for s in samples], dim=0),
         grid_inputs=torch.stack([s["grid_inputs"] for s in samples], dim=0),
         plasma_mask=torch.stack([s["plasma_mask"] for s in samples], dim=0),
         target_fields=torch.stack([s["target_fields"] for s in samples], dim=0),
         target_objectives=torch.stack([s["target_objectives"] for s in samples], dim=0),
+        sample_weight=sw,
         fidelity_id=fidelity_id,
     )
 

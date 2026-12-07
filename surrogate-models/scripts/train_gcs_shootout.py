@@ -63,6 +63,38 @@ class _MemDataset(torch.utils.data.Dataset):
         return apply_normalization(self._samples[idx], self._stats)
 
 
+def _is_grounded_sample(sample: dict[str, torch.Tensor], frac_thresh: float = 0.32) -> bool:
+    """Return True if pre-boundary plume 85th-percentile potential <= frac_thresh * V_a."""
+    va = float(sample["global_params"][0].item())
+    phi = sample["target_fields"][0].numpy()
+    pm = sample["plasma_mask"][0].numpy() > 0.5
+    plume_cols = pm.mean(axis=0) > 0.90
+    if int(plume_cols.sum()) >= 5:
+        pcols = np.where(plume_cols)[0]
+        pcols = pcols[: max(1, int(len(pcols) * 0.80))]
+        p85 = float(np.percentile(phi[:, pcols], 85))
+    else:
+        p85 = float(np.percentile(phi[:, int(phi.shape[1] * 0.65) :], 85))
+    return p85 <= frac_thresh * max(va, 1.0)
+
+
+def _resolve_method_spec(method: str) -> tuple[str, dict[str, Any]]:
+    """Map method aliases (e.g. transolver-xl) to registry name + architecture kwargs."""
+    if method == "transolver-xl":
+        return (
+            "transolver",
+            {
+                "hidden_dim": 128,
+                "num_layers": 6,
+                "num_heads": 8,
+                "num_slices": 48,
+                "dropout": 0.05,
+                "objective_hidden_dim": 192,
+            },
+        )
+    return method, {}
+
+
 def _download_gcs_dir(gcs_prefix: str, local_dir: Path) -> int:
     local_dir.mkdir(parents=True, exist_ok=True)
     prefixes = [p.strip() for p in gcs_prefix.split(",") if p.strip()]
@@ -226,6 +258,8 @@ def _evaluate_full(
     o_mean = stats.obj_mean.to(dev)[None, :]
     in_std4 = stats.input_std[4].to(dev)
     in_mean4 = stats.input_mean[4].to(dev)
+    p_std0 = stats.param_std[0].to(dev)
+    p_mean0 = stats.param_mean[0].to(dev)
 
     c_out = len(DEFAULT_TARGET_CHANNELS)
     err_sq = torch.zeros(c_out, device=dev)
@@ -277,6 +311,12 @@ def _evaluate_full(
 
         pred_p = pm * t_std + t_mean
         targ_p = tm * t_std + t_mean
+        if stats.phi_scale_by_va:
+            va_b = (batch.global_params[:, 0] * p_std0 + p_mean0).clamp_min(1.0).view(-1, 1, 1)
+            pred_p = pred_p.clone()
+            targ_p = targ_p.clone()
+            pred_p[:, 0] = pred_p[:, 0] * va_b
+            targ_p[:, 0] = targ_p[:, 0] * va_b
         err_sq += (((pred_p - targ_p) ** 2) * mask).sum(dim=(0, 2, 3))
         ref_sq += ((targ_p ** 2) * mask).sum(dim=(0, 2, 3))
 
@@ -288,8 +328,17 @@ def _evaluate_full(
             on_p = out.objective_mean.float()
             on_t = batch.target_objectives.float()
             obj_abs_norm += float((on_p - on_t).abs().mean(dim=-1).sum())
-            preds_o.append((on_p * o_std + o_mean).cpu().numpy())
-            targs_o.append((on_t * o_std + o_mean).cpu().numpy())
+            op_phys = on_p * o_std + o_mean
+            ot_phys = on_t * o_std + o_mean
+            if stats.log_obj_indices:
+                op_phys = op_phys.clone()
+                ot_phys = ot_phys.clone()
+                for li in stats.log_obj_indices:
+                    if 0 <= li < op_phys.shape[1]:
+                        op_phys[:, li] = torch.expm1(op_phys[:, li].clamp(-5.0, 12.0)).clamp_min(0.0)
+                        ot_phys[:, li] = torch.expm1(ot_phys[:, li].clamp(-5.0, 12.0)).clamp_min(0.0)
+            preds_o.append(op_phys.cpu().numpy())
+            targs_o.append(ot_phys.cpu().numpy())
 
         if collect_arrays:
             se = (((pred_p - targ_p) ** 2) * mask).sum(dim=(2, 3))
@@ -386,7 +435,10 @@ def _train_with_full_telemetry(
     val_ids: list[str],
     eval_every: int = 2,
     init_ckpt_path: Path | None = None,
-) -> tuple[torch.nn.Module, ShootoutResult, dict[str, Any]]:
+    phi_channel_weight: float = 1.0,
+    warmup_epochs: int = 0,
+    save_best: bool = False,
+) -> tuple[torch.nn.Module, ShootoutResult, dict[str, Any], dict[str, Any]]:
     torch.manual_seed(seed)
     use_cuda = torch.cuda.is_available()
     dev = torch.device("cuda" if use_cuda else "cpu")
@@ -397,12 +449,14 @@ def _train_with_full_telemetry(
         torch.cuda.reset_peak_memory_stats(dev)
 
     s0 = train_ds[0]
+    base_method, model_kwargs = _resolve_method_spec(method)
     model = build_method(
-        method,
+        base_method,
         input_channels=int(s0["grid_inputs"].shape[0]),
         output_channels=int(s0["target_fields"].shape[0]),
         global_param_dim=int(s0["global_params"].shape[0]),
         num_objectives=int(s0["target_objectives"].shape[0]),
+        **model_kwargs,
     ).to(dev)
     if init_ckpt_path is not None and init_ckpt_path.is_file():
         ckpt = torch.load(init_ckpt_path, map_location=dev, weights_only=False)
@@ -413,9 +467,17 @@ def _train_with_full_telemetry(
         print(f"[{method}] Loaded pretrained weights from {init_ckpt_path.name}: {len(compat)}/{len(cur_sd)} tensors matched ({len(missing)} fresh)", flush=True)
     param_count = sum(p.numel() for p in model.parameters() if p.requires_grad)
 
-    criterion = PlasmaSurrogateLoss(PlasmaLossConfig())
+    criterion = PlasmaSurrogateLoss(PlasmaLossConfig(phi_channel_weight=phi_channel_weight))
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs, 1))
+    if warmup_epochs > 0 and warmup_epochs < epochs:
+        def _lr_lambda(ep_idx: int) -> float:
+            if ep_idx < warmup_epochs:
+                return float(ep_idx + 1) / float(warmup_epochs)
+            prog = float(ep_idx - warmup_epochs) / float(max(epochs - warmup_epochs, 1))
+            return 0.02 + 0.98 * 0.5 * (1.0 + np.cos(np.pi * prog))
+        scheduler: torch.optim.lr_scheduler.LRScheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=_lr_lambda)
+    else:
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs, 1))
 
     train_loader = torch.utils.data.DataLoader(
         train_ds,
@@ -428,6 +490,9 @@ def _train_with_full_telemetry(
     history: list[dict[str, Any]] = []
     t_train0 = time.perf_counter()
     last_loss = 0.0
+    best_score = float("inf")
+    best_epoch = epochs
+    best_state: dict[str, torch.Tensor] | None = None
 
     for epoch in range(1, epochs + 1):
         t_ep0 = time.perf_counter()
@@ -488,10 +553,20 @@ def _train_with_full_telemetry(
                 f"{row['samples_per_s']:.0f} samp/s",
                 flush=True,
             )
+            if save_best:
+                score = 0.5 * vm["val_field_rmse"] + 0.5 * vm["val_objective_mae"]
+                if score < best_score:
+                    best_score = score
+                    best_epoch = epoch
+                    best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
         history.append(row)
 
     train_wall_s = time.perf_counter() - t_train0
+    if save_best and best_state is not None:
+        model.load_state_dict(best_state)
+        print(f"[{method}] Restored best validation checkpoint from epoch {best_epoch} (score={best_score:.5f})", flush=True)
     final_metrics, arrays = _evaluate_full(model, val_ds, stats, dev, batch_size, collect_arrays=True)
+    final_metrics["best_epoch"] = best_epoch
     peak_vram_mb = (torch.cuda.max_memory_allocated(dev) / (1024.0 ** 2)) if use_cuda else 0.0
 
     res = ShootoutResult(
@@ -529,17 +604,38 @@ def _train_with_full_telemetry(
     _upload_file(hist_csv, f"{gcs_out.rstrip('/')}/telemetry/history_{method}.csv")
 
     if arrays is not None:
+        # Compute grounded vs ungrounded validation sub-metrics for transparency
+        grd_flags = np.array([_is_grounded_sample(s) for s in val_ds._samples], dtype=bool)
+        rl2_all = arrays["val_per_sample_rel_l2"]
+        yt_all = arrays["val_true_objectives"]
+        yp_all = arrays["val_pred_objectives"]
+        for tag, mask_arr in (("grounded_val", grd_flags), ("ungrounded_val", ~grd_flags)):
+            cnt = int(mask_arr.sum())
+            if cnt >= 5:
+                sub_t_rho, _ = spearmanr(yt_all[mask_arr, 0], yp_all[mask_arr, 0])
+                sub_th_rho, _ = spearmanr(yt_all[mask_arr, 2], yp_all[mask_arr, 2])
+                sub_eta_rho, _ = spearmanr(yt_all[mask_arr, 4], yp_all[mask_arr, 4])
+                final_metrics[tag] = {
+                    "n": cnt,
+                    "phi_rel_l2_median": round(float(np.median(rl2_all[mask_arr, 0])), 5),
+                    "phi_rel_l2_mean": round(float(np.mean(rl2_all[mask_arr, 0])), 5),
+                    "log10_ne_rel_l2_median": round(float(np.median(rl2_all[mask_arr, 1])), 5),
+                    "thrust_spearman_rho": round(float(sub_t_rho), 4),
+                    "theta90_spearman_rho": round(float(sub_th_rho), 4),
+                    "eta_spearman_rho": round(float(sub_eta_rho), 4),
+                }
         pred_npz = out_dir / f"val_predictions_{method}.npz"
         np.savez_compressed(
             pred_npz,
             val_design_ids=np.array(val_ids),
             objective_names=np.array(CFT_OBJECTIVE_NAMES),
             channel_names=np.array(DEFAULT_TARGET_CHANNELS),
+            val_is_grounded=grd_flags,
             **arrays,
         )
         _upload_file(pred_npz, f"{gcs_out.rstrip('/')}/telemetry/val_predictions_{method}.npz")
 
-    return model, res, final_metrics
+    return model, res, final_metrics, model_kwargs
 
 
 def main() -> int:
@@ -556,6 +652,12 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-samples", type=int, default=None)
     ap.add_argument("--init-ckpt-dir", default=None, help="Optional GCS dir with pretrained {method}.pt for multi-fidelity transfer")
+    ap.add_argument("--normalize-phi-by-va", action="store_true", help="Train on dimensionless phi/V_a and invert to Volts at eval")
+    ap.add_argument("--log-skewed-objectives", action="store_true", help="Apply log1p to wall_erosion (3) and wall_lifetime (5)")
+    ap.add_argument("--grounded-weight", type=float, default=1.0, help="Upweight grounded steady episodes (phi_p85 <= 0.32 V_a) in loss")
+    ap.add_argument("--phi-channel-weight", type=float, default=1.0, help="Relative field loss weight on channel 0 (phi)")
+    ap.add_argument("--warmup-epochs", type=int, default=0, help="Linear LR warmup epochs before cosine decay")
+    ap.add_argument("--save-best", action="store_true", help="Restore best validation checkpoint before final eval/save")
     args = ap.parse_args()
 
     work = Path("/tmp/surrogate_work")
@@ -595,7 +697,21 @@ def main() -> int:
     sp_path.write_text(json.dumps(split_manifest, indent=2))
     _upload_file(sp_path, f"{args.gcs_out.rstrip('/')}/telemetry/split_manifest.json")
 
-    stats = fit_normalization(train_raw)
+    log_obj_indices = (3, 5) if args.log_skewed_objectives else ()
+    if args.grounded_weight != 1.0:
+        n_grd = 0
+        for s in train_raw:
+            is_g = _is_grounded_sample(s)
+            if is_g:
+                n_grd += 1
+            s["sample_weight"] = torch.tensor(float(args.grounded_weight if is_g else 1.0), dtype=torch.float32)
+        print(f"[weights] Grounded train episodes: {n_grd}/{len(train_raw)} ({100.0*n_grd/max(len(train_raw),1):.1f}%), grounded_weight={args.grounded_weight}", flush=True)
+
+    stats = fit_normalization(
+        train_raw,
+        phi_scale_by_va=bool(args.normalize_phi_by_va),
+        log_obj_indices=log_obj_indices,
+    )
     stats_path = out_dir / "norm_stats.npz"
     stats.save(stats_path)
     _upload_file(stats_path, f"{args.gcs_out.rstrip('/')}/norm_stats.npz")
@@ -608,11 +724,14 @@ def main() -> int:
     for method in args.methods:
         init_ckpt: Path | None = None
         if args.init_ckpt_dir:
+            base_m, _ = _resolve_method_spec(method)
             cand = out_dir / f"init_{method}.pt"
             if _download_single_file(f"{args.init_ckpt_dir.rstrip('/')}/{method}.pt", cand):
                 init_ckpt = cand
-        print(f"\n=== Training {method} ({args.epochs} epochs, bs={args.batch_size}, init={init_ckpt is not None}) ===", flush=True)
-        model, res, ext = _train_with_full_telemetry(
+            elif base_m != method and _download_single_file(f"{args.init_ckpt_dir.rstrip('/')}/{base_m}.pt", cand):
+                init_ckpt = cand
+        print(f"\n=== Training {method} ({args.epochs} epochs, bs={args.batch_size}, init={init_ckpt is not None}, phi/Va={args.normalize_phi_by_va}, grd_w={args.grounded_weight}) ===", flush=True)
+        model, res, ext, model_kwargs = _train_with_full_telemetry(
             method,
             train_ds,
             val_ds,
@@ -627,21 +746,29 @@ def main() -> int:
             val_ids=val_ids,
             eval_every=args.eval_every,
             init_ckpt_path=init_ckpt,
+            phi_channel_weight=args.phi_channel_weight,
+            warmup_epochs=args.warmup_epochs,
+            save_best=args.save_best,
         )
         results.append(res)
         extended[method] = ext
         print(f"[{method}] rel_l2={ext['field_rel_l2']}", flush=True)
         print(f"[{method}] obj={ext['objective_metrics']}", flush=True)
 
+        base_method, _ = _resolve_method_spec(method)
         ckpt_path = out_dir / f"{method}.pt"
         torch.save(
             {
                 "method": method,
+                "base_method": base_method,
+                "model_kwargs": model_kwargs,
                 "state_dict": model.state_dict(),
                 "input_channels": int(train_raw[0]["grid_inputs"].shape[0]),
                 "output_channels": int(train_raw[0]["target_fields"].shape[0]),
                 "global_param_dim": int(train_raw[0]["global_params"].shape[0]),
                 "num_objectives": int(train_raw[0]["target_objectives"].shape[0]),
+                "phi_scale_by_va": bool(args.normalize_phi_by_va),
+                "log_obj_indices": list(log_obj_indices),
                 "result": res.to_dict(),
                 "extended": ext,
             },
