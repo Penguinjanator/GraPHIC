@@ -663,26 +663,73 @@ class Powis2025TileMultiGPUSolver:
         self.e_sort_every = int(e_sort_every)
         self.i_sort_every = int(i_sort_every)
 
-        # Enable peer + mempool access BEFORE worker allocations
-        d0 = wp.get_device("cuda:0")
+        # Enable peer + mempool access BEFORE worker allocations, and probe P2P topology ranks
+        # so non-NVSwitch topologies (e.g. 4x V100-SXM2 NVLink chains or PCIe trees) avoid slow
+        # fine-grained PHB/PCIe P2P kernel loads/stores by using NVLink-relay or DMA memcpy nodes.
         p2p_ok = True
+        p2p_ranks: list[list[int]] = [[0] * self.n_gpus for _ in range(self.n_gpus)]
         try:
-            for r in range(1, self.n_gpus):
-                dr = wp.get_device(f"cuda:{r}")
-                if not (wp.is_peer_access_supported(d0, dr) and wp.is_peer_access_supported(dr, d0)):
-                    p2p_ok = False
+            for i in range(self.n_gpus):
+                di = wp.get_device(f"cuda:{i}")
+                for j in range(self.n_gpus):
+                    if i == j:
+                        continue
+                    dj = wp.get_device(f"cuda:{j}")
+                    if not wp.is_peer_access_supported(di, dj):
+                        if i == 0 or j == 0:
+                            p2p_ok = False
+                            break
+                        continue
+                    wp.set_peer_access_enabled(di, dj, True)
+                    if wp.is_mempool_supported(di):
+                        wp.set_mempool_access_enabled(di, dj, True)
+                if not p2p_ok:
                     break
-                wp.set_peer_access_enabled(d0, dr, True)
-                wp.set_peer_access_enabled(dr, d0, True)
-                if wp.is_mempool_supported(d0):
-                    wp.set_mempool_access_enabled(d0, dr, True)
-                if wp.is_mempool_supported(dr):
-                    wp.set_mempool_access_enabled(dr, d0, True)
         except Exception:
             p2p_ok = False
         if not p2p_ok:
             raise PIC2DDeviceError("Powis2025TileMultiGPUSolver requires NVLink/P2P peer access between GPUs")
         self.p2p_enabled = True
+
+        # Query CUDA driver P2P performance rank matrix (lower = faster; 0 = direct NVLink)
+        try:
+            _cu_probe = _PowisCudaModule.get(0)._cu
+            _cu_probe.cuDeviceGetP2PAttribute.argtypes = [
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+            ]
+            _cu_probe.cuDeviceGetP2PAttribute.restype = ctypes.c_int
+            # CU_DEVICE_P2P_ATTRIBUTE_PERFORMANCE_RANK = 1
+            for i in range(self.n_gpus):
+                for j in range(self.n_gpus):
+                    if i == j:
+                        continue
+                    val = ctypes.c_int(0)
+                    rc = _cu_probe.cuDeviceGetP2PAttribute(ctypes.byref(val), 1, i, j)
+                    p2p_ranks[i][j] = int(val.value) if rc == 0 else 0
+        except Exception:
+            pass
+        self._p2p_ranks = p2p_ranks
+
+        # Determine which peers (r >= 1) are slow relative to the fastest peer link (e.g., PHB vs NVLink).
+        # On homogeneous NVSwitch (8x H100/B200/A100), all ranks are equal -> zero staging overhead!
+        peer_ranks_from_0 = [p2p_ranks[0][r] for r in range(1, self.n_gpus)]
+        min_rank = min(peer_ranks_from_0) if peer_ranks_from_0 else 0
+        max_rank = max(peer_ranks_from_0) if peer_ranks_from_0 else 0
+        # Map slow peer r -> relay GPU m (m=0 means DMA straight to/from GPU 0; m>0 means 2-hop NVLink relay via m)
+        self._dma_relay: dict[int, int] = {}
+        if max_rank > min_rank:
+            for r in range(1, self.n_gpus):
+                if p2p_ranks[0][r] > min_rank:
+                    # Prefer a 2-hop fast NVLink relay GPU m where both 0<->m and m<->r have min_rank
+                    relay = 0
+                    for m in range(1, self.n_gpus):
+                        if m != r and p2p_ranks[0][m] == min_rank and p2p_ranks[m][r] == min_rank:
+                            relay = m
+                            break
+                    self._dma_relay[r] = relay
 
         base = self.config
         per_gpu_max_cap = max(1_000_000, int(math.ceil(base.max_capacity / self.n_gpus)) + 524_288)
@@ -722,6 +769,25 @@ class Powis2025TileMultiGPUSolver:
         self._cu = self.w0.cuda._cu
         self._cu.cuCtxSetCurrent.argtypes = [ctypes.c_void_p]
         self._cu.cuCtxSetCurrent.restype = ctypes.c_int
+        self._cu.cuMemcpyDtoDAsync_v2.argtypes = [
+            ctypes.c_uint64,
+            ctypes.c_uint64,
+            ctypes.c_size_t,
+            ctypes.c_void_p,
+        ]
+        self._cu.cuMemcpyDtoDAsync_v2.restype = ctypes.c_int
+
+        # Allocate per-slow-peer staging buffers on GPU 0 (guaranteed CUDA Graph capture support
+        # via UVA hardware DMA copy engine — eliminates slow fine-grained PHB P2P kernel loads/stores!).
+        # Note: cuMemcpyPeerAsync returns CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED (900) inside graph capture,
+        # whereas cuMemcpyDtoDAsync_v2 with one endpoint on ctx 0 is natively captured as a DMA memcpy node.
+        self._stage_ne: dict[int, Any] = {}
+        self._stage_ni: dict[int, Any] = {}
+        n_nodes_grid = (base.nx + 1) * (base.ny + 1)
+        for r in self._dma_relay:
+            with wp.ScopedDevice(self.w0.device):
+                self._stage_ne[r] = wp.zeros(n_nodes_grid, dtype=wp.float32, device=self.w0.device)
+                self._stage_ni[r] = wp.zeros(n_nodes_grid, dtype=wp.float32, device=self.w0.device)
         self._contexts = [ctypes.c_void_p(int(w.device.context)) for w in self.workers]
         self._c_run_steps = _load_mgpu_fused_c_driver()
         self._c_ctxs = (ctypes.c_void_p * self.n_gpus)(*(int(w.device.context) for w in self.workers))
@@ -754,12 +820,29 @@ class Powis2025TileMultiGPUSolver:
     def _launch_p1_mgpu(self, stream_ptr: int) -> None:
         w0 = self.w0
         k = self.n_gpus
+        n_bytes = 257 * 257 * 4
+        # Stage slow/PHB peers onto GPU 0 via UVA hardware DMA copy engine (captured as graph memcpy node!)
+        for r in self._dma_relay:
+            wr = self.workers[r]
+            rc1 = self._cu.cuMemcpyDtoDAsync_v2(
+                int(self._stage_ne[r].ptr), int(wr.ne_q.ptr), n_bytes, ctypes.c_void_p(int(stream_ptr))
+            )
+            rc2 = self._cu.cuMemcpyDtoDAsync_v2(
+                int(self._stage_ni[r].ptr), int(wr.ni_q.ptr), n_bytes, ctypes.c_void_p(int(stream_ptr))
+            )
+            if rc1 != 0 or rc2 != 0:
+                raise RuntimeError(f"cuMemcpyDtoDAsync_v2 stage rho failed for peer {r} (rc={rc1},{rc2})")
+
         null_p = ctypes.c_void_p(0)
         args: list[Any] = []
         for r in range(8):
             if r < k:
-                args.append(_ptr(self.workers[r].ne_q))
-                args.append(_ptr(self.workers[r].ni_q))
+                if r in self._stage_ne:
+                    args.append(_ptr(self._stage_ne[r]))
+                    args.append(_ptr(self._stage_ni[r]))
+                else:
+                    args.append(_ptr(self.workers[r].ne_q))
+                    args.append(_ptr(self.workers[r].ni_q))
             else:
                 args.append(null_p)
                 args.append(null_p)
@@ -787,16 +870,22 @@ class Powis2025TileMultiGPUSolver:
         )
         if bcast_and_zero:
             null_p = ctypes.c_void_p(0)
+            # Directly write E-field to fast NVLink peers; DMA-copy from GPU 0 to slow/PHB peers!
+            direct_ex_ey: list[tuple[Any, Any]] = [(w0.ex, w0.ey)]
+            for r in range(1, k):
+                if r not in self._dma_relay:
+                    direct_ex_ey.append((self.workers[r].ex, self.workers[r].ey))
+            n_direct = len(direct_ex_ey)
             args: list[Any] = [_ptr(w0.phi)]
-            for r in range(8):
-                if r < k:
-                    args.append(_ptr(self.workers[r].ex))
-                    args.append(_ptr(self.workers[r].ey))
+            for idx in range(8):
+                if idx < n_direct:
+                    args.append(_ptr(direct_ex_ey[idx][0]))
+                    args.append(_ptr(direct_ex_ey[idx][1]))
                 else:
                     args.append(null_p)
                     args.append(null_p)
             args.extend([
-                ctypes.c_int32(k),
+                ctypes.c_int32(n_direct),
                 _ptr(w0.ne_q),
                 _ptr(w0.ni_q),
                 ctypes.c_double(w0.inv_dx),
@@ -804,6 +893,18 @@ class Powis2025TileMultiGPUSolver:
             ])
             grid_blocks = (257 * 257 + 255) // 256
             w0.cuda.launch("powis_efield_bcast_mgpu", (grid_blocks, 1, 1), (256, 1, 1), args, stream_ptr)
+
+            n_bytes = 257 * 257 * 4
+            for r in self._dma_relay:
+                wr = self.workers[r]
+                rc1 = self._cu.cuMemcpyDtoDAsync_v2(
+                    int(wr.ex.ptr), int(w0.ex.ptr), n_bytes, ctypes.c_void_p(int(stream_ptr))
+                )
+                rc2 = self._cu.cuMemcpyDtoDAsync_v2(
+                    int(wr.ey.ptr), int(w0.ey.ptr), n_bytes, ctypes.c_void_p(int(stream_ptr))
+                )
+                if rc1 != 0 or rc2 != 0:
+                    raise RuntimeError(f"cuMemcpyDtoDAsync_v2 bcast E-field failed for peer {r} (rc={rc1},{rc2})")
 
     def _solve_poisson_mgpu(self, *, bcast_and_zero: bool = False) -> None:
         sp0 = self.w0._stream_ptr()
@@ -1000,8 +1101,9 @@ class Powis2025TileMultiGPUSolver:
         if verbose:
             print(
                 f"[Powis2025 Tile-SMEM {self.n_gpus}xGPU] p2p_nvlink={self.p2p_enabled} | "
-                f"c_driver={self._c_run_steps is not None} | e_sort={self.e_sort_every} | "
-                f"i_sort={self.i_sort_every} | chunk_sz={self.w0.chunk_sz} | total_steps={total_steps:,}",
+                f"dma_relay={self._dma_relay} | c_driver={self._c_run_steps is not None} | "
+                f"e_sort={self.e_sort_every} | i_sort={self.i_sort_every} | "
+                f"chunk_sz={self.w0.chunk_sz} | total_steps={total_steps:,}",
                 flush=True,
             )
 
