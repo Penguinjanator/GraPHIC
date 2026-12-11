@@ -18,6 +18,8 @@ graphic run git-optics --quick --device cuda
 
 > **Companion CFT Archive:** Legacy 2017 RMIT FYP code and historical cusped-field thruster simulation datasets remain preserved at [`terrorproforma/open-cft`](https://github.com/terrorproforma/open-cft).
 
+https://github.com/user-attachments/assets/05042c14-2ca1-40c6-be57-a02b1a0a2fef
+
 ---
 
 ## Paper Abstract
