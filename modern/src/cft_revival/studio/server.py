@@ -19,6 +19,8 @@ Endpoints:
   POST /api/sim/stop             Cancel a running simulation job
   GET  /api/validation           List saved run summaries
   GET  /api/validation?job_id=.. Read one saved prediction and its PIC comparison
+  POST /api/validation/vertex    List saved Studio jobs in the configured bucket
+  POST /api/validation/recover   Recover a completed Vertex run into local history
 """
 
 from __future__ import annotations
@@ -1653,13 +1655,30 @@ class _StudioRequestHandler(BaseHTTPRequestHandler):
             existing = self.engine.get_job(str(body.get("job_id") or (query.get("job_id") or [""])[0]).strip())
             if existing:
                 target = existing.device
-        if path in ("/api/sim/check", "/api/sim/start", "/api/sim/stop") and target in ("vertex", "tunnel"):
+        recovery = path in ("/api/validation/vertex", "/api/validation/recover")
+        if recovery or (
+            path in ("/api/sim/check", "/api/sim/start", "/api/sim/stop")
+            and target in ("vertex", "tunnel")
+        ):
             # Never let another website use local gcloud credentials or a forwarded port.
             host = self.headers.get("Host", "")
             origin = self.headers.get("Origin")
             if (self.client_address[0] != "127.0.0.1" or host.split(":")[0] not in ("127.0.0.1", "localhost")
                     or (origin and origin != "http://" + host) or self.headers.get("X-Studio-Cloud") != "1"):
                 self._send_json(HTTPStatus.FORBIDDEN, {"error": "Open Studio on localhost to use cloud GPUs"})
+                return
+            if recovery:
+                try:
+                    from .recovery import list_vertex_runs, recover_vertex
+                    if path.endswith("/vertex"):
+                        result = {"runs": list_vertex_runs(self.engine.repo_root)}
+                    else:
+                        report = recover_vertex(self.engine, str(body.get("job_id", "")))
+                        result = {"job_id": report["job_id"]}
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, result)
                 return
             if path == "/api/sim/check":
                 try:

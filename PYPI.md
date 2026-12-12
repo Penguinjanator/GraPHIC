@@ -14,7 +14,7 @@ graphic studio --open
 
 The downloader verifies the [159 MiB v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) by SHA-256. It installs five models, normalization statistics and a stability classifier in `~/.graphic/ai-twin-v3`. Set `GRAPHIC_HOME` to choose another writable directory. Training episodes are separate.
 
-Studio runs inference locally on CPU, Apple MPS with CPU, or CUDA. Change a design, then use **Run PIC** and **Validation** to compare the saved prediction with the actual simulation. Short runs show transient maps. Only runs that pass the convergence checks get steady-state scores. Use PIC to check individual predictions, as the ensemble spread can underestimate errors.
+Studio runs inference locally on CPU, Apple MPS with CPU, or CUDA. Change a design, then use **Run PIC** and **Compare** to compare the saved prediction with the actual simulation. Short runs show startup readings and transient maps. Reopen saved local runs or recover completed Vertex results from Studio. Only runs that pass the convergence checks get steady-state scores. Use PIC to check individual predictions, as the ensemble spread can underestimate errors.
 
 ## Run a simulator benchmark
 

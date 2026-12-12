@@ -69,7 +69,8 @@ def check_studio(twin: bool) -> None:
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
     try:
-        assert b'id="paneValidation"' in get("/")
+        html = get("/")
+        assert b'id="paneValidation"' in html and b'data-mode="compare"' in html
         assert json.loads(get("/api/health"))["status"] == "ok"
         preset = "cv2_v3p_05"
         settings = {
@@ -87,6 +88,9 @@ def check_studio(twin: bool) -> None:
         report = json.loads(get("/api/validation?job_id=" + job["job_id"]))
         assert report["status"] == "completed" and report["params"]["v_anode_v"] == 409.0
         assert report["trajectory"] and not report["gate"]["steady"] and not report["episode"]
+        assert not report["can_score"] and report["snapshot_source"] == "Last PIC frame"
+        assert {"thrust_mn", "anode_current_a", "phi_p85_v"} <= report["snapshot"].keys()
+        assert all(row["pct"] is None for row in report["rows"].values())
         print("Studio UI, 60-step CFT/HEMPT CPU run and validation history passed")
         if twin:
             frozen = report["twin"]

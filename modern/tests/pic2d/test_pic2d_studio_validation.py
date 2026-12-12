@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import io
+import json
 import zipfile
 
 import numpy as np
@@ -118,11 +119,75 @@ def test_custom_design_frozen_before_pic(tmp_path, monkeypatch):
     assert r["rows"]["thrust_mn"]["twin"] == 3.5
     assert r["rows"]["thrust_mn"]["pic"] is None
     assert r["trajectory"] and not r["episode"] and not r["gate"]["steady"]
+    frame = job._ring[-1][1]
+    assert r["snapshot"]["thrust_mn"] == frame["T_mN"]
+    assert r["snapshot"]["anode_current_a"] == frame["I_a"]
+    assert r["snapshot"]["phi_p85_v"] == frame["phi_p85"]
+    assert r["snapshot_source"]
+    assert r["can_score"] is False and engine.history.list()[0]["can_score"] is False
     assert r["design"] == validation.design_id(r["params"])
     assert not (tmp_path / "episodes").exists()
     with pytest.raises(ValueError):
         engine.history.read("../other")
     engine.shutdown()
+
+
+@pytest.mark.parametrize("campaign", [False, True])
+def test_legacy_archive_distinguishes_snapshot_from_campaign(tmp_path, campaign):
+    history = validation.History(tmp_path)
+    twin = {"predictions": {"thrust_mn": 6.0}, "uncertainty": {"thrust_std_mn": 1.0}}
+    metrics = {"thrust_mn": 8.0} if campaign else {}
+    summary = {
+        "job_id": "123456abcdef",
+        "status": "completed",
+        "created_at": 1,
+        "retrospective": True,
+        "gate": {"steady": False},
+        "episode": False,
+        "t_us": 15.0 if campaign else 1.0,
+        "rows": validation.compare(twin, metrics),
+    }
+    record = dict(summary, twin=twin, metrics=metrics, trajectory=[])
+    if not campaign:
+        record["original_frame"] = {"T_mN": 0.009, "I_a": 0.0019, "phi_p85": 17.57}
+    # Reproduce an existing installation whose index predates can_score.
+    for folder, data in (("runs", record), ("index", summary)):
+        path = tmp_path / folder / "123456abcdef.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps(data))
+
+    report = history.read(summary["job_id"])
+    assert history.list()[0]["can_score"] is report["can_score"] is campaign
+    assert not report["episode"]
+    if campaign:
+        assert report["rows"]["thrust_mn"]["pct"] == -25
+    else:
+        assert report["snapshot"]["thrust_mn"] == 0.009
+        assert report["snapshot"]["anode_current_a"] == 0.0019
+        assert report["snapshot"]["phi_p85_v"] == 17.57
+        assert report["snapshot_source"]
+        assert not report["metrics"]
+        for row in report["rows"].values():
+            assert all(row[key] is None for key in ("pic", "delta", "pct", "within"))
+
+
+def test_snapshot_falls_back_to_trajectory_without_mixing_measurements():
+    record = {
+        "trajectory": [
+            {"t_us": 0.5, "thrust_mn": 0.1, "anode_current_a": 0.01},
+            {"t_us": 1.0, "thrust_mn": 0, "anode_current_a": 0.02},
+        ],
+    }
+    report = validation.display_report(record)
+    assert report["snapshot"]["thrust_mn"] == 0
+    assert report["snapshot"]["anode_current_a"] == 0.02
+    assert report["snapshot"].get("phi_p85_v") is None
+    assert report["snapshot_source"]
+    assert report["can_score"] is False
+    record["original_frame"] = {"T_mN": 0.009, "I_a": None, "phi_p85": float("nan")}
+    frame = validation.display_report(record)
+    assert frame["snapshot"] == {"thrust_mn": 0.009}
+    assert frame["snapshot_source"] != report["snapshot_source"]
 
 
 @pytest.mark.parametrize(
@@ -149,11 +214,14 @@ def test_remote_history_and_training_eligibility(tmp_path, status, mismatch, acc
         "metrics": {"thrust_mn": 4},
         "episode": base64.b64encode(buf.getvalue()).decode(),
     }
-    job.publish_frame({"step": 60, "validation": packet})
+    job.publish_frame({"step": 60, "T_mN": 0.5, "validation": packet})
     history.finish(job, status)
     record = history.read(job.job_id)
     assert record["episode"] == accepted
     assert history.list()[0]["episode"] == accepted
+    assert history.list()[0]["can_score"] is record["can_score"] is accepted
+    if mismatch:
+        assert not record["snapshot"]
     assert (record["rows"]["thrust_mn"]["delta"] == -1) == accepted
     assert (tmp_path / "episodes" / "episode_aaaa00001111.npz").exists() == accepted
 

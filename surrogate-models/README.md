@@ -2,7 +2,7 @@
 
 ## AI Twin v3
 
-Run the five-model [AI Twin v3 ensemble](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) locally on 27-parameter CFT/HEMPT designs. Install the GraPHIC 1.2.0 wheel in a fresh Python environment. No repository clone is required. SciPy comes with the core package. The `studio` extra adds PyTorch for inference and fine-tuning.
+Run the five-model [AI Twin v3 ensemble](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) locally on 27-parameter CFT/HEMPT designs. Install the GraPHIC 1.2.1 wheel in a fresh Python environment. No repository clone is required. SciPy comes with the core package. The `studio` extra adds PyTorch for inference and fine-tuning.
 
 ```bash
 python -m pip install --upgrade "graphic-pic[studio]"

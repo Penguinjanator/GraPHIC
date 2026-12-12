@@ -65,11 +65,11 @@ graphic models download
 graphic studio --open
 ```
 
-For version 1.2.0, use `python -m pip install "graphic-pic[studio]==1.2.0"`. The [GitHub release](https://github.com/terrorproforma/GraPHIC/releases/tag/v1.2.0) includes the wheel, source archive and SHA-256 checksums.
+For version 1.2.1, use `python -m pip install "graphic-pic[studio]==1.2.1"`. The [GitHub release](https://github.com/terrorproforma/GraPHIC/releases/tag/v1.2.1) includes the wheel, source archive and SHA-256 checksums.
 
 For development, replace the first command with `python -m pip install -e ".[studio]"` from the root of a current checkout. The download and launch commands are the same.
 
-**First check without cloud charges.** Open [Studio](http://127.0.0.1:8765/). Select `cv2_v3p_05`, wait for the five models to load and change the anode voltage. Open the settings next to **Stop** and select CFT/HEMPT, local CPU and quick mode. At Δt = 8 ps, a duration of 0.00048 µs gives 60 steps. Run PIC and open **Validation**. Expect transient maps and blank steady-state scores. This checks the workflow in a short run.
+**First check without cloud charges.** Open [Studio](http://127.0.0.1:8765/). Select `cv2_v3p_05`, wait for the five models to load and change the anode voltage. Open the settings next to **Stop** and select CFT/HEMPT, local CPU and quick mode. At Δt = 8 ps, a duration of 0.00048 µs gives 60 steps. Run PIC and open **Validation**. Expect the final transient readings and field maps. Percentage errors stay hidden until the run qualifies. This checks the workflow in a short run.
 
 For a scriptable inference check, see the [Python example](surrogate-models/DATASET_CARD.md#quickstart-python-usage). The [model guide](surrogate-models/README.md#ai-twin-v3) lists the files and the [campaign guide](MDO/README.md#compare-a-cft-campaign-in-studio) covers importing existing results.
 
@@ -86,7 +86,13 @@ Here `~` means your user home directory. Set `GRAPHIC_HOME` to replace `~/.graph
 
 **Design and simulate.** Change a CFT/HEMPT design in the inspector. The Twin runs locally on CUDA, Apple MPS plus CPU, or CPU. Starting PIC freezes the exact 27 inputs, ensemble prediction, field grids and member spread before dispatch. Changing the editor later leaves this record intact. Without weights, PIC can still run and collect eligible data. The Twin does not cover SPT-100.
 
-**Inspect Validation.** Open the Validation tab or finish a CFT run. Select a saved run, load its design back into the editor or export the full report as JSON. The performance table compares thrust, specific impulse, anode efficiency, divergence, erosion and current. Signed relative error is 100 × (Twin − PIC) / |PIC| and is undefined for zero PIC. Within σ means the absolute difference fits inside one standard deviation across the five models. Ensemble spread can underestimate error. It is not a calibrated confidence interval.
+**Compare a saved run.** Click **Compare** beside Live PIC or open **Validation**. A completed CFT run opens this view automatically. Select a run under **Run history**. The left inspector shows its saved inputs and highlights differences from the preset. The center shows the matching prediction, PIC readings and field maps. Copy the browser address to reopen that report on the same Studio server. **Load design** restores the inputs for editing. **Export report** downloads the comparison as JSON.
+
+**Read a short run.** Last PIC shows the final available thrust, current and plume potential. Older histories may only have interval diagnostics. These readings describe startup and can use different estimators than steady performance. Dashes mean unavailable data. Studio keeps these readings out of accuracy statistics and training. **Set up 15 µs run** restores the design and opens settings for a fresh full run. Check the GPU and runtime cap before starting. The estimate and optional cap adjustment do not launch a job.
+
+**Recover a cloud result.** From localhost, choose **Find Vertex runs**, pick a timestamp and job ID, then **Open saved result**. Studio reads the configured GCS bucket using local gcloud credentials. It checks the saved request and final CFT frame and opens the local record if one exists. If the original prediction is unavailable, Studio labels its new local inference **Recomputed Twin**. Legacy snapshots without all 27 inputs cannot be matched safely. Recovery never submits a GPU job.
+
+**Score a qualified run.** The performance table compares thrust, specific impulse, anode efficiency, divergence, erosion and current. Signed relative error is 100 × (Twin − PIC) / |PIC| and is undefined for zero PIC. Within σ means the absolute difference fits inside one standard deviation across the five models. Ensemble spread can underestimate error. It is not a calibrated confidence interval.
 
 The maps share a scale for the two sources and use a zero-centered scale for Twin minus PIC. They compare potential and log₁₀ electron density at common plasma nodes. The 97 × 129 Twin grid is sampled at matching PIC coordinates, usually 49 × 65 on CUDA and 25 × 33 in CPU quick mode. Hover to inspect values. Coarse PIC resolution can contribute to discrepancies.
 

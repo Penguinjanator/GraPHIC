@@ -28,7 +28,7 @@ python -m pytest modern/tests/pic2d -q
 
 ## Studio and the AI Twin
 
-Install the GraPHIC 1.2.0 wheel without cloning the repository, then download the [AI Twin v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). SciPy is a core dependency. The `studio` extra adds PyTorch.
+Install the GraPHIC 1.2.1 wheel without cloning the repository, then download the [AI Twin v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). SciPy is a core dependency. The `studio` extra adds PyTorch.
 
 ```bash
 python -m pip install --upgrade "graphic-pic[studio]"

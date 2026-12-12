@@ -2,7 +2,7 @@
 
 ## CFT/HEMPT AI Twin and PIC
 
-Follow the [Studio installation guide](../../HOW_TO_USE.md#ai-twin-and-pic-validation) to install the 1.2.0 wheel and download the five models without cloning the repository. Run `graphic studio --open`, select `cv2_v3p_05` and change the anode voltage. Select **Active 27D CFT/HEMPT**, **Local CPU** and **Quick case** in PIC run settings. With 8 ps and 0.00048 µs, **Run PIC** advances 60 steps. Inspect the transient field maps in **Validation**. Steady-state scoring needs a longer, qualified run.
+Follow the [Studio installation guide](../../HOW_TO_USE.md#ai-twin-and-pic-validation) to install the 1.2.1 wheel and download the five models without cloning the repository. Run `graphic studio --open`, select `cv2_v3p_05` and change the anode voltage. Select **Active 27D CFT/HEMPT**, **Local CPU** and **Quick case** in PIC run settings. With 8 ps and 0.00048 µs, **Run PIC** advances 60 steps. Open **Compare** to inspect the last PIC readings and transient field maps. Steady-state scoring needs a longer, qualified run.
 
 For CPU inference alone, use the [Python example](../../surrogate-models/DATASET_CARD.md#quickstart-python-usage). The other families below use their own PIC solvers.
 

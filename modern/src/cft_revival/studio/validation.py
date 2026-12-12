@@ -24,6 +24,8 @@ METRICS = {
     "anode_current_a": "anode_current_std_a",
 }
 
+FRAME_READOUTS = {"T_mN": "thrust_mn", "I_a": "anode_current_a", "phi_p85": "phi_p85_v"}
+
 
 def design_id(params):
     return hashlib.sha256(json.dumps(params, sort_keys=True, allow_nan=False).encode()).hexdigest()[
@@ -237,6 +239,39 @@ def compare(twin, metrics):
     return rows
 
 
+def _finite(value):
+    return type(value) in (int, float) and np.isfinite(value)
+
+
+def _can_score(r):
+    """A saved score needs qualified measurements and an actual prediction pair."""
+    if r.get("status") != "completed":
+        return False
+    if not (r.get("retrospective") or (r.get("gate") or {}).get("steady")):
+        return False
+    # Older index entries have rows but no metrics. An imported snapshot can
+    # be retrospective too, so the archive flag alone never implies a score.
+    return any(_finite(row.get("delta")) for row in (r.get("rows") or {}).values())
+
+
+def display_report(r):
+    """Expose startup readings separately from the steady-state comparison rows."""
+    # Old versions could retain the remote trajectory even after rejecting its design.
+    if (r.get("gate") or {}).get("reason") == "Remote design mismatch":
+        return dict(r, trajectory=[], snapshot={}, snapshot_source="", can_score=False)
+    frame = r.get("original_frame") or {}
+    snapshot = {key: frame[raw] for raw, key in FRAME_READOUTS.items() if _finite(frame.get(raw))}
+    source = "Last PIC frame" if snapshot else ""
+    if not snapshot and r.get("trajectory"):
+        # Older Studio reports preserved only interval diagnostics. They use
+        # different accounting, so never fill gaps in a live frame with them.
+        point = r["trajectory"][-1]
+        snapshot = {k: point[k] for k in FRAME_READOUTS.values() if _finite(point.get(k))}
+        if snapshot:
+            source = "Last trajectory interval"
+    return dict(r, snapshot=snapshot, snapshot_source=source, can_score=_can_score(r))
+
+
 def aligned_fields(twin, pic):
     src = np.asarray(twin["plasma_mask"], bool)
     dst = np.asarray(pic["plasma_mask"], bool)
@@ -292,6 +327,9 @@ class History:
     def finish(self, job, status):
         frame = job._ring[-1][1] if job._ring else {}
         obs = frame.get("validation", {})
+        mismatch = bool(obs) and obs.get("design") != job.frozen["design"]
+        if mismatch:
+            frame, obs = {}, {}
         r = dict(
             job.frozen,
             status=status,
@@ -309,12 +347,12 @@ class History:
             averaged=obs.get("averaged", False),
             domain=frame.get("domain"),
             t_us=frame.get("t_us", 0),
+            original_frame={k: frame[k] for k in FRAME_READOUTS if _finite(frame.get(k))},
         )
-        if status != "completed" or frame.get("step") != job.total_steps:
-            r["gate"] = {"steady": False, "reason": "Incomplete run"}
-        elif obs and obs.get("design") != r["design"]:
+        if mismatch:
             r["gate"] = {"steady": False, "reason": "Remote design mismatch"}
-            obs = {}
+        elif status != "completed" or frame.get("step") != job.total_steps:
+            r["gate"] = {"steady": False, "reason": "Incomplete run"}
         r["metrics"] = obs.get("metrics", {}) if r["gate"]["steady"] else {}
         r["rows"] = compare(r["twin"], r["metrics"])
         if r["twin"].get("fields") and obs.get("fields"):
@@ -346,19 +384,22 @@ class History:
             )
         }
         summary["model"] = r["twin"].get("bundle")
+        summary["can_score"] = _can_score(r)
         atomic(self.root / "runs" / name, json.dumps(r, allow_nan=False).encode())
         atomic(self.root / "index" / name, json.dumps(summary, allow_nan=False).encode())
 
     def read(self, job_id):
         if not re.fullmatch("[a-f0-9]{12}", job_id):
             raise ValueError("Invalid run ID")
-        return json.loads((self.root / "runs" / (job_id + ".json")).read_text())
+        return display_report(json.loads((self.root / "runs" / (job_id + ".json")).read_text()))
 
     def list(self):
         runs = []
         for path in (self.root / "index").glob("*.json"):
             try:
-                runs.append(json.loads(path.read_text()))
+                summary = json.loads(path.read_text())
+                summary["can_score"] = _can_score(summary)
+                runs.append(summary)
             except (ValueError, OSError):
                 continue
         return sorted(runs, key=lambda r: r["created_at"], reverse=True)

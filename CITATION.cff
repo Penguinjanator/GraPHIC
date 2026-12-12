@@ -14,7 +14,7 @@ abstract: >-
 authors:
   - family-names: Muffatti
     given-names: Angus
-version: 1.2.0
+version: 1.2.1
 date-released: 2026-12-12
 license: MIT
 repository-code: https://github.com/terrorproforma/GraPHIC

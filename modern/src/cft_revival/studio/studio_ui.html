@@ -320,7 +320,26 @@ table.cmp tr:last-child td{border-bottom:0}
 .vtrace svg{width:100%;height:42px;background:var(--bgin)}.vtrace span{font:10.5px var(--mono);text-align:right}
 .vactions{justify-content:start;margin-top:8px}
 #paneValidation code{display:block;background:var(--bgin);padding:7px;color:#9bc4f4;user-select:all}
-#historySelect{width:100%;max-width:100%}
+#historySelect,#vertexHistory{width:100%;max-width:100%}
+#vertexHistory{margin:6px 0}
+#vertexStatus{overflow-wrap:anywhere}
+#runContext{color:var(--tx2);font-size:11px;overflow:hidden;text-overflow:ellipsis}
+#savedInputs .cmp td{padding:4px 0}
+#savedInputs .cmp td.changed{color:#9bc4f4}
+#savedInputs .cmp td:first-child{white-space:nowrap}
+#reportView .vhead,.vactions{flex-wrap:wrap}
+#reportView .summary{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;
+  margin-top:10px;background:var(--bg1);border-left:3px solid var(--acc);padding:10px 12px}
+#reportView .summary.transient{border-color:var(--warn)}
+.summary b{font-size:14px;font-weight:600}.summary .vnote{margin:3px 0 0}.summary>div{flex:1;min-width:190px}
+.vscroll{overflow:auto}.vscroll .cmp .reading{color:#f1c981}.vscroll .cmp .measured{color:#91dabb}
+.vscroll .cmp td:nth-child(2){color:#b5d9ff}
+#picPop .vactions{margin:0}
+#historyInfo .vactions{gap:5px}
+#reportView .progress{background:var(--bg3);height:4px;margin:8px 0 3px}
+#reportView .progress i{display:block;height:4px;background:var(--warn)}
+@media(max-width:1180px){.tb .brand span,.tb .tb-f .lbl{display:none}.tb .seg button{padding:0 6px}.tb .btn{padding:0 6px}}
+@media(max-width:1030px){.tb #hw{display:none}#app{grid-template-columns:225px minmax(0,1fr) 250px}.vfields{gap:5px}.vfields div div{font-size:9px}}
 #rightTabs button{font-size:11.5px;padding:0 4px}
 </style>
 </head>
@@ -342,10 +361,12 @@ table.cmp tr:last-child td{border-bottom:0}
   <div class="seg" id="modeSeg" title="Field source shown in the viewport">
     <button type="button" data-mode="twin" class="on">AI Twin v3</button>
     <button type="button" data-mode="pic">Live PIC</button>
+    <button type="button" data-mode="compare" title="Compare the AI Twin with a saved PIC run">Compare</button>
   </div>
   <div class="tb-sep"></div>
   <button type="button" class="btn run" id="btnRun" title="POST /api/sim/start and stream frames over SSE">
     <svg width="9" height="10" viewBox="0 0 9 10"><path d="M0 0l9 5-9 5z"/></svg>Run PIC</button>
+  <span id="runContext" class="mono" hidden></span>
   <button type="button" class="btn stop" id="btnStop" disabled title="POST /api/sim/stop">
     <svg width="9" height="9" viewBox="0 0 9 9"><path d="M0 0h9v9H0z"/></svg>Stop</button>
   <div class="pop-wrap">
@@ -365,7 +386,11 @@ table.cmp tr:last-child td{border-bottom:0}
       <label for="simDuration">Duration (µs)</label><input class="in" id="simDuration" type="number" min="0" step="any" value="0.00048" />
       <label for="simInterval">Steps per frame</label><input class="in" id="simInterval" type="number" min="1" step="1" placeholder="Auto" />
       <div class="wide plan"><div>Total steps<output id="simSteps">—</output></div><div><span id="estimateLabel">Est. solver time</span><output id="simEstimate">—</output></div></div>
+      <div id="scorePlan" class="wide"><div id="scoreNote" class="vnote"></div>
+        <button type="button" class="btn sm fix" id="extendPlan">Set 15 µs for validation</button>
+      </div>
       <div class="hint" id="planNote" aria-live="polite"></div>
+      <button class="btn sm fix wide" type="button" id="adjustCap" hidden></button>
       <button class="btn run wide" id="runPlan" type="button">Run PIC</button>
     </div>
   </div>
@@ -382,6 +407,7 @@ table.cmp tr:last-child td{border-bottom:0}
   <div class="dock-h"><span class="dock-t">Inspector</span><span class="dock-m" id="designTag">—</span></div>
   <div class="tabs" id="inspTabs" role="tablist"></div>
   <div class="dock-b" id="inspBody"></div>
+  <div class="dock-b" id="savedInputs" hidden></div>
 </aside>
 
 <!-- ════════ CENTER VIEWPORT + TELEMETRY DECK ════════ -->
@@ -464,7 +490,14 @@ table.cmp tr:last-child td{border-bottom:0}
   <div class="dock-b" id="paneValidation" hidden>
     <div class="sec"><div class="sec-h">Run history</div><div class="sec-b">
       <select id="historySelect" class="sel" aria-label="Saved run"></select>
-      <div class="vnote" id="historyTime"></div></div></div>
+      <div class="vnote" id="historyTime"></div>
+      <button class="btn sm" id="findVertex" type="button">Find Vertex runs</button>
+      <div id="vertexPicker" hidden>
+        <select class="sel" id="vertexHistory" aria-label="Saved Vertex job"></select>
+        <button class="btn sm fix" id="importVertex" type="button">Open saved result</button>
+      </div>
+      <div class="vnote" id="vertexStatus" role="status"></div>
+    </div></div>
     <div id="historyInfo"></div>
   </div>
   <div class="dock-b" id="paneGuard"></div>
@@ -928,6 +961,7 @@ function updateDerived() {
 }
 let fluxTimer = 0;
 function onParamsChanged(predictDelay = 150) {
+  if (state.rightTab==='validation') selectRightTab('guard');
   if (!state.pic.running && state.pic.status !== 'idle') {
     state.picSrc = null; state.pic.status = 'idle'; state.pic.lastFrame = null;
     state.traces.pic = {x: [], a: [], b: [], c: [], d: []};
@@ -1809,7 +1843,7 @@ async function runDiagnose(path, run, silent) {
 const validationMetrics = [
   ['thrust_mn','Thrust · mN',3], ['anode_isp_s','Isp · s',1],
   ['anode_efficiency_pct','Efficiency · %',2], ['theta_90_deg','Divergence · °',2],
-  ['wall_erosion_mm_khr','Erosion · mm/khr',5], ['anode_current_a','Current · A',3],
+  ['wall_erosion_mm_khr','Erosion · mm/khr',5], ['anode_current_a','Current · A',4],
 ];
 let validSeq = 0, selectedRun = null, validField = 'phi_v';
 const residualLut = lutFromStops(['#398ee3','#87c9ff','#202935','#ffb177','#ec694d']);
@@ -1858,31 +1892,110 @@ function convergencePlot(r) {
       <span>${fin(drift[key])?fx(100*drift[key],1)+'% drift':'—'}</span></div>`;
   }).join('')+`<div class="vnote">0 → ${fx(end,3)} µs · shaded region marks the final 2 µs</div>`;
 }
+function restoreRunInputs(r) {
+  const id = r.base_preset || r.preset;
+  if (!state.presets.has(id)) {
+    state.presets.set(id,{params:r.params,design_id:id,label:'Saved design',source:'history'});
+    $('presetSel').add(new Option('Saved · '+id,id));
+  }
+  selectPreset(id);
+  loadDesign(r.params);
+  onParamsChanged(0);
+  setMode('twin');
+}
+function validationDuration() {
+  $('simQuick').checked = false;
+  delete $('simQuick').dataset.previous;
+  $('simDuration').value = '15';
+  updatePicCfg();
+}
+function prepareValidation(r) {
+  if (state.pic.running) return;
+  restoreRunInputs(r);
+  const plan = r.plan;
+  $('simSolver').value = 'cft_hempt';
+  const target = [...$('simDevice').options].find(o=>o.value===plan.device && !o.disabled);
+  $('simDevice').value = target?.value || 'cpu';
+  if (['a100','h100'].includes(plan.gpu)) $('simGpu').value = plan.gpu;
+  if (plan.timeout_min) $('simTimeout').value = plan.timeout_min;
+  $('simDt').value = plan.dt_ps || 8;
+  $('simInterval').value = plan.diag_interval || '';
+  cloudChecked = '';
+  validationDuration();
+  $('picPop').hidden=false;
+  $('btnPicCfg').setAttribute('aria-expanded','true');
+  $('simDuration').focus();
+}
+function performanceSummary(r,hasMetrics) {
+  const t=r.rows.thrust_mn, time=Number(r.t_us.toPrecision(5));
+  if (r.can_score) {
+    const scored=Object.values(r.rows).filter(v=>v.within!=null);
+    const spread=scored.length ? `${scored.filter(v=>v.within).length} of ${scored.length} metrics within one ensemble standard deviation.` : '';
+    const title=!fin(t.pct)?'Performance comparison':t.pct===0?'Thrust matches PIC':
+      `Twin ${t.pct>0?'overpredicted':'underpredicted'} thrust by ${fx(Math.abs(t.pct),1)}%`;
+    return `<div class="summary"><div><b>${title}</b><div class="vnote">${spread}</div></div></div>`;
+  }
+  if (hasMetrics) return '<div class="summary"><div><b>PIC only</b><div class="vnote">This run has no matching prediction. Install the Twin before running PIC to measure accuracy.</div></div></div>';
+  const short=time<10 && r.status==='completed' && r.gate.reason!=='Remote design mismatch';
+  const title=short?`Transient · ${time} of 10 µs minimum`:'No steady-state score';
+  const reason=short?'The Twin predicts steady operation. Startup readings cannot measure its accuracy.':'Accuracy needs a completed run that passes the convergence checks.';
+  return `<div class="summary transient"><div><b>${title}</b>
+    ${short?`<div class="progress"><i style="width:${10*time}%"></i></div>`:''}
+    <div class="vnote">${reason}</div></div>
+    <button type="button" class="btn run" id="prepareValidation" ${state.pic.running?'disabled':''} title="Load these inputs and review a new run from step zero">Set up 15 µs run…</button></div>`;
+}
+function savedInspector(r,id) {
+  const pre=state.presets.get(id)?.params;
+  const keys=[...PARAMS,{key:'wall_eps_r',label:'Wall εᵣ',unit:'',dp:1,desc:'Wall relative permittivity'}];
+  const different=k=>pre && Math.abs(r.params[k]-pre[k])>1e-9;
+  const changed=keys.filter(p=>different(p.key)).length;
+  $('savedInputs').innerHTML=`<div class="sec"><div class="sec-h">Saved inputs <em>${esc(r.job_id)}</em></div><div class="sec-b">
+    <div class="vnote">${pre?`${changed} of ${keys.length} inputs changed from the preset.`:'Recorded at launch.'} Load the design to edit a copy.</div>
+    <table class="cmp"><thead><tr><th>Parameter</th>${pre?'<th>Preset</th>':''}<th>Run</th></tr></thead>
+    <tbody>${keys.map(p=>`<tr title="${esc(p.desc)}"><td>${p.label} ${esc(p.unit)}</td>${pre?`<td>${fx(pre[p.key],p.dp)}</td>`:''}<td class="${different(p.key)?'changed':''}" title="${esc(String(r.params[p.key]))}">${fx(r.params[p.key],p.dp)}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
 function renderComparison(r,runs) {
-  const archive=!!r.retrospective, scored=r.gate.steady||archive;
-  const cohort=runs.filter(j=>j.model && j.model===r.twin.bundle && (archive?j.retrospective:j.gate.steady));
+  const archive=!!r.retrospective, scored=r.can_score;
+  const hasMetrics=scored || Object.values(r.rows).some(v=>fin(v.pic));
+  const last=r.snapshot || {}, showSnapshot=!hasMetrics && Object.keys(last).length>0;
+  const cohort=runs.filter(j=>j.can_score && j.model && j.model===r.twin.bundle && !!j.retrospective===archive);
   const unique=[...new Map(cohort.slice().reverse().map(j=>[j.design,j])).values()];
   const collected=runs.filter(j=>j.episode), count=new Set(collected.map(j=>j.design)).size;
-  $('reportView').innerHTML=`<div class="vhead"><div><b>${esc(r.preset)}${!archive && Object.keys(r.params).some(k=>r.params[k]!==state.presets.get(r.preset)?.params?.[k]) ? " · edited" : ""}</b> <span> / ${esc(r.job_id)}</span></div>
+  const metrics=[...validationMetrics];
+  if(showSnapshot && fin(last.phi_p85_v))metrics.push(['phi_p85_v','Plume φ₈₅ · V',2]);
+  const savedName=r.base_preset || r.preset;
+  savedInspector(r,savedName);
+  $('runContext').textContent=`Saved design · ${savedName} · ${r.job_id}`;
+  const edited=state.presets.has(savedName) && Object.keys(r.params).some(k=>r.params[k]!==state.presets.get(savedName).params[k]);
+  const source=r.twin.n_members ? (archive?'Recomputed Twin':'Pre-run Twin') : 'No Twin prediction';
+  const gpu=r.plan.gpu && r.plan.device==='vertex' ? ' '+r.plan.gpu.toUpperCase() : '';
+  $('reportView').innerHTML=`<div class="vhead"><div><b>${esc(savedName)}${edited?' · edited':''}</b> <span> / ${esc(r.job_id)}</span></div>
     <button class="btn sm" id="closeReport">Back to viewport</button></div>
-    <div class="vnote">${esc(r.twin.bundle||'PIC only')} · ${archive?'Retrospective prediction':'Pre-run snapshot'} · ${esc(r.plan.device)} · ${countText(r.plan.steps)} steps · ${Number(r.t_us.toPrecision(5))} µs</div>
-    <div class="vsection">Performance <span class="${archive?'':scored?'t-ok':'t-warn'}">${esc(r.gate.reason)}</span></div>
-    ${r.warning?`<div class="vnote t-warn">${esc(r.warning)}</div>`:''}
-    <table class="cmp" id="validationTable"><thead><tr><th>Metric</th><th>AI Twin</th><th>± σ</th><th>PIC</th><th>Δ %</th><th>Within σ</th></tr></thead><tbody>
-    ${validationMetrics.map(([key,label,d])=>{
-      const v=r.rows[key];
-      return `<tr><td>${label}</td><td>${fx(v.twin,d)}</td><td>${fx(v.sigma,d)}</td><td>${fx(v.pic,d)}</td><td title="Twin − PIC = ${signed(v.delta,d)}">${signed(v.pct,1)}</td>
-        <td class="${v.within==null?'':v.within?'t-ok':'t-warn'}">${v.within==null?'—':v.within?'Yes':'No'}</td></tr>`;
-    }).join('')}</tbody></table>
-    <div class="vnote">${scored?'Δ % = 100 × (Twin − PIC) / |PIC|. σ is ensemble spread.':'Steady-state scoring and training are withheld for this run.'}</div>
+    <div class="vnote">${source} · ${esc(r.plan.device+gpu)} · ${countText(r.plan.steps)} steps · ${Number(r.t_us.toPrecision(5))} µs</div>
+    ${performanceSummary(r,hasMetrics)}
+    <div class="vsection">AI Twin vs PIC <span class="${hasMetrics?'t-ok':'t-warn'}">${esc(r.gate.reason)}</span></div>
+    ${r.warning?`<div class="vnote t-warn">${esc(r.original_frame?.fields && archive ? 'Recomputed from the saved inputs. Only the last PIC frame was available.' : r.warning)}</div>`:''}
+    <div class="vscroll"><table class="cmp" id="validationTable"><thead><tr><th>Metric</th><th>AI Twin</th><th>± σ</th><th>${showSnapshot?'Last PIC':'PIC'}</th>${scored?'<th>Δ %</th><th>Within σ</th>':''}</tr></thead><tbody>
+    ${metrics.map(([key,label,d])=>{
+      const v=r.rows[key] || {twin:r.twin.predictions?.[key]};
+      const value=showSnapshot?last[key]:v.pic;
+      return `<tr><td>${label}</td><td>${fx(v.twin,d)}</td><td>${fx(v.sigma,d)}</td><td class="${showSnapshot?'reading':'measured'}">${fx(value,showSnapshot && key==='thrust_mn'?4:d)}</td>
+        ${scored?`<td title="Twin − PIC = ${signed(v.delta,d)}">${signed(v.pct,1)}</td>
+        <td class="${v.within==null?'':v.within?'t-ok':'t-warn'}">${v.within==null?'—':v.within?'Yes':'No'}</td>`:''}</tr>`;
+    }).join('')}</tbody></table></div>
+    <div class="vnote">${scored?'Δ % = 100 × (Twin − PIC) / |PIC|. σ is ensemble spread.':showSnapshot?esc(r.snapshot_source)+' · instantaneous or interval readings only. Dashes indicate unavailable metrics. No accuracy score or training episode.':hasMetrics?'Only PIC values are available.':'No comparable final readings were saved. Scores and training are withheld.'}</div>
     ${r.maps?`<div class="vsection">Plasma fields <select id="validField" class="sel"><option value="phi_v">Potential · V</option><option value="log10_ne">log₁₀ nₑ · m⁻³</option></select></div>
-      <div class="vfields">${[['twin','AI Twin'],['pic',archive?'Archived PIC':r.averaged?'PIC · last 1 µs':'PIC · snapshot'],['delta','Twin − PIC']].map(([key,label])=>
+      <div class="vfields">${[['twin','AI Twin'],['pic',!hasMetrics?'PIC · snapshot':archive?'Archived PIC':r.averaged?'PIC · last 1 µs':'PIC · snapshot'],['delta','Twin − PIC']].map(([key,label])=>
         `<div>${label}<canvas id="map-${key}" aria-label="${label}"></canvas><div id="scale-${key}"></div></div>`).join('')}</div>
       <div class="vnote" id="fieldStats"></div>
-      <div class="vnote">${scored?'Shared plasma nodes':'Transient fields · visual check only'} · radius ↑ · axial position → · blue indicates underprediction</div>`:''}
-    <div class="vsection">Convergence <span>${archive?'Campaign trajectory':'Adjacent 2 µs windows'}</span></div>${convergencePlot(r)}
-    ${archive?'':`<div class="vnote">Screening requires ≥10 µs, ≤20% drift in both signals, populated outflow and valid diagnostics.</div>`}`;
+      <div class="vnote">${scored?'Shared plasma nodes':'Transient fields · visual check only'} · radius ↑ · axial position → · blue indicates lower Twin values</div>`:''}
+    <div class="vsection">Convergence <span>${archive && hasMetrics?'Campaign trajectory':'Adjacent 2 µs windows'}</span></div>${convergencePlot(r)}
+    ${archive && hasMetrics?'':`<div class="vnote">Screening requires ≥10 µs, ≤20% drift in both signals, populated outflow and valid diagnostics.</div>`}`;
   $('closeReport').onclick=()=>selectRightTab('guard');
+  if ($('prepareValidation')) $('prepareValidation').onclick=e=>{
+    e.stopPropagation();
+    prepareValidation(r);
+  };
   if(r.maps){
     $('validField').value=validField;
     $('validField').onchange=e=>{validField=e.target.value;drawComparison(r);};
@@ -1903,10 +2016,7 @@ function renderComparison(r,runs) {
     <div class="sec"><div class="sec-h">Local training data <em>${collected.length} episodes</em></div>
     <div class="sec-b"><div class="vnote">${r.episode?'Saved for training.':archive?'Archive excluded from training.':'This run was excluded.'} ${count} distinct designs collected. Fine-tuning needs at least three.</div>
     <code>graphic models retrain</code><div class="vnote">Creates a separate candidate and reports holdout loss. Active weights stay unchanged.</div></div></div>`;
-  $('restoreRun').onclick=()=>{
-    if(state.presets.has(r.preset)) selectPreset(r.preset);
-    loadDesign(r.params); onParamsChanged(0); selectRightTab('guard'); setMode('twin');
-  };
+  $('restoreRun').onclick=()=>restoreRunInputs(r);
   $('exportReport').onclick=()=>{
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([JSON.stringify(r)],{type:'application/json'}));
@@ -1916,36 +2026,90 @@ function renderComparison(r,runs) {
 async function validationHistory(id) {
   const seq=++validSeq;
   const view=$('reportView'), menu=$('historySelect');
+  $('savedInputs').replaceChildren();
+  $('historyTime').textContent='';
   view.textContent='Reading run history…'; $('historyInfo').replaceChildren();
   try {
     const {runs}=await (await fetch(API+'/api/validation')).json();
     if(seq!==validSeq)return;
     if(!runs.length){
+      $('savedInputs').innerHTML='<div class="hint">Select a completed run to inspect its saved design.</div>';
       view.innerHTML='<div class="vhead"><b>Validation</b><button class="btn sm" id="closeReport">Back to viewport</button></div><p>Run CFT / HEMPT PIC to compare a design with its AI Twin prediction.</p><p>Short runs show transient maps. Qualified runs also contribute steady-state metrics and a training episode.</p>';
       $('closeReport').onclick=()=>selectRightTab('guard');return;
     }
-    menu.innerHTML=runs.map(j=>`<option value="${j.job_id}">${j.retrospective?'Archive':j.gate.steady?'Steady':j.status==='completed'?'Transient':esc(j.status)} · ${esc(j.preset)} · ${j.job_id.slice(0,6)}</option>`).join('');
+    menu.innerHTML=runs.map(j=>`<option value="${j.job_id}">${j.can_score?(j.retrospective?'Archive':'Steady'):j.gate.steady?'PIC only':j.status==='completed'?'Transient':esc(j.status)} · ${esc(j.preset)} · ${j.job_id.slice(0,6)}</option>`).join('');
     if(id && runs.some(j=>j.job_id===id))menu.value=id;
-    else if(id)throw Error('No saved report for this job');
+    else if(id){ selectedRun=null; throw Error('No saved report for this job. Choose a local result or use Find Vertex runs.'); }
     const r=await (await fetch(API+'/api/validation?job_id='+menu.value)).json();
     if(seq!==validSeq)return;
     if(r.error)throw Error(r.error);
     selectedRun=r.job_id;
+    comparisonLink(selectedRun);
     $('historyTime').textContent=new Date(r.created_at*1000).toLocaleString();
     renderComparison(r,runs);
     view.scrollTop=0;
   } catch(err){if(seq===validSeq)view.textContent='Validation unavailable · '+err.message;}
 }
 
+function comparisonLink(jobId) {
+  if (!location.protocol.startsWith('http')) return;
+  const url=new URL(location.href);
+  if (jobId) url.searchParams.set('compare',jobId);
+  else url.searchParams.delete('compare');
+  if (url.href!==location.href) history.replaceState(null,'',url);
+}
 function selectRightTab(t) {
-  $('paneValidation').hidden = $('reportView').hidden = t !== 'validation';
-  if (t === 'validation') validationHistory(selectedRun);
+  const comparing=t==='validation';
+  $('paneValidation').hidden = $('reportView').hidden = $('savedInputs').hidden = !comparing;
+  $('inspTabs').hidden=$('inspBody').hidden=comparing;
+  document.querySelector('.left .dock-t').textContent=comparing?'Run inspector':'Inspector';
+  $('designTag').hidden=comparing;
+  $('runContext').hidden=!comparing;
+  $('runContext').textContent='Saved results';
+  $('btnStop').hidden=comparing && !state.pic.running;
+  if (!comparing) comparisonLink(null);
+  if (comparing) {
+    $('picPop').hidden=true;
+    $('btnPicCfg').setAttribute('aria-expanded','false');
+  }
+  for(const el of [$('btnRun'),$('btnPicCfg'),$('btnExport'),$('btnReset'),$('presetSel').closest('label')]) el.hidden=comparing;
+  for (const b of $('modeSeg').children) b.classList.toggle('on',b.dataset.mode===(t==='validation'?'compare':state.mode));
+  if (comparing) validationHistory(selectedRun);
+  else ++validSeq;
   $('diagTag').hidden = t !== 'run';
   state.rightTab = t;
   for (const b of $('rightTabs').children) b.classList.toggle('on', b.dataset.t === t);
   $('paneGuard').hidden = t !== 'guard'; $('paneRun').hidden = t !== 'run';
 }
+async function vertexHistory(importing) {
+  const msg=$('vertexStatus'), menu=$('vertexHistory'), picker=$('vertexPicker');
+  $('findVertex').disabled=$('importVertex').disabled=true;
+  if(!importing) picker.hidden=true;
+  msg.textContent=importing?'Checking the saved result…':'Looking in the configured GCS bucket…';
+  try {
+    const res=await fetch(API+'/api/validation/'+(importing?'recover':'vertex'),{
+      method:'POST',headers:{'Content-Type':'application/json','X-Studio-Cloud':'1'},
+      body:JSON.stringify(importing?{job_id:menu.value}:{})
+    });
+    const data=await res.json();
+    if(!res.ok)throw Error(data.error || 'Could not read Vertex results');
+    if(importing){
+      picker.hidden=true;
+      msg.textContent='Saved locally · no GPU launched.';
+      selectedRun=data.job_id;
+      if(state.rightTab==='validation') await validationHistory(selectedRun);
+    } else {
+      menu.replaceChildren(...data.runs.map(j=>new Option(
+        new Date(j.created_at*1000).toLocaleString()+' · '+j.job_id,j.job_id)));
+      picker.hidden=!data.runs.length;
+      msg.textContent=picker.hidden?'No Studio results found in GCS.':'Read saved results without launching a GPU. Older runs use a new local prediction.';
+    }
+  } catch(error){msg.textContent=error.message;}
+  finally{$('findVertex').disabled=$('importVertex').disabled=false;}
+}
 function wireRight() {
+  $('findVertex').onclick=()=>vertexHistory(false);
+  $('importVertex').onclick=()=>vertexHistory(true);
   $('historySelect').onchange=e=>validationHistory(e.target.value);
   $('runs').innerHTML = RUNS.map((r) => `<button type="button" data-id="${r.id}" title="${esc(r.path)}"><b>${esc(r.name)}</b><span>${esc(r.note)}</span></button>`).join('');
   $('rightTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) selectRightTab(b.dataset.t); });
@@ -2022,12 +2186,19 @@ async function updatePicCfg() {
   $('runPlan').textContent = vertex ? 'Review Spot GPU run…' : 'Run PIC';
   $('picTarget').textContent = targetName(c);
   $('simInterval').placeholder = 'Auto';
+  $('scorePlan').hidden=$('adjustCap').hidden=true;
   const note = $('planNote');
   try {
     const plan = await simRequest('plan', c);
     if (version !== planVersion) return;
     if (vertex && !cloudChecked) $('cloudMessage').textContent = plan.project + ' · ' + plan.region;
     currentPlan = plan;
+    $('scorePlan').hidden=c.preset==='spt100';
+    const transient=c.quick || plan.actual_us<10;
+    $('extendPlan').hidden=!transient;
+    $('scoreNote').textContent=transient
+      ? 'Transient only. Accuracy scoring needs a full run of at least 10 µs and convergence.'
+      : 'Eligible for comparison if the run converges. A new run starts from step zero.';
     $('simSteps').textContent = countText(plan.steps);
     $('estimateLabel').textContent = plan.startup_s ? 'Est. wall time' : 'Est. solver time';
     $('simEstimate').textContent = '≈ ' + runTime(plan.estimated_wall_s);
@@ -2035,6 +2206,12 @@ async function updatePicCfg() {
     $('picCfgSum').textContent = `${targetName(c)} · ${countText(plan.steps)} steps`;
     const rounded = plan.actual_us > plan.duration_us ? `Rounded up to ${plan.actual_us} µs. ` : '';
     const over = vertex && plan.estimated_s + plan.startup_s >= Number(c.timeout_min) * 60;
+    $('adjustCap').hidden=!over;
+    if(over){
+      const minutes=Math.ceil((plan.estimated_s+plan.startup_s)*1.2/60);
+      $('adjustCap').textContent=`Set cap to ${minutes} min (estimate + 20%)`;
+      $('adjustCap').onclick=()=>{ $('simTimeout').value=minutes; updatePicCfg(); };
+    }
     note.classList.toggle('issue', over || plan.cpu_limit_exceeded || plan.dt_ps > 10);
     note.textContent = rounded + (plan.dt_ps > 10 ? 'Above the default 10 ps ceiling. Solver stability checks still apply. ' : '') + (plan.cpu_limit_exceeded ? 'Over 10,000 CPU steps. Select a GPU or shorten the duration.' :
       (over ? 'Estimate exceeds the runtime cap. ' : '') +
@@ -2272,7 +2449,7 @@ async function loadPresets() {
 }
 function wireChrome() {
   $('presetSel').addEventListener('change', (e) => selectPreset(e.target.value));
-  $('modeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
+  $('modeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) b.dataset.mode==='compare'?selectRightTab('validation'):setMode(b.dataset.mode); });
   $('viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
   $('cmapSel').addEventListener('change', (e) => { state.cmap = e.target.value; invalidate(); });
   $('tgMirror').addEventListener('click', () => { state.mirror = !state.mirror; syncToggles(); fitView(); });
@@ -2280,6 +2457,7 @@ function wireChrome() {
   $('tgB').addEventListener('click', () => { const k = state.view === 'cad' ? 'cad' : 'field'; state.showB[k] = !state.showB[k]; syncToggles(); invalidate(); });
   $('tgProbe').addEventListener('click', () => { state.probe = !state.probe; syncToggles(); invalidate(false); });
   $('btnFit').addEventListener('click', fitView);
+  $('extendPlan').onclick=validationDuration;
   $('btnRun').addEventListener('click', startPic);
   $('runPlan').addEventListener('click', startPic);
   $('checkCloud').addEventListener('click', checkCloud);
@@ -2328,7 +2506,14 @@ async function init() {
   selectPreset(state.presets.has('cv2_v3p_05') ? 'cv2_v3p_05' : [...state.presets.keys()][0]);
   runDiagnose(RUNS[0].path, RUNS[0], true);
   await resumePic();
-  if (!state.pic.running) updatePicCfg();
+  if (!state.pic.running) {
+    updatePicCfg();
+    const run=qs.get('compare');
+    if(run && /^[a-f0-9]{12}$/.test(run)){
+      selectedRun=run;
+      selectRightTab('validation');
+    }
+  }
   setInterval(() => loadHealth(true), 20000);
   setInterval(() => { if (state.pic.running) showRun(); }, 1000);
 }

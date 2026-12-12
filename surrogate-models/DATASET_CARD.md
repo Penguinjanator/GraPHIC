@@ -57,7 +57,7 @@ The numbers above describe the original evaluation. Studio reports mean absolute
 
 ## Quickstart Python Usage
 
-Install the GraPHIC 1.2.0 wheel and download the models in a fresh Python environment. This example needs no checkout, web server or PIC simulation. The `studio` extra adds PyTorch. SciPy ships with the core package.
+Install the GraPHIC 1.2.1 wheel and download the models in a fresh Python environment. This example needs no checkout, web server or PIC simulation. The `studio` extra adds PyTorch. SciPy ships with the core package.
 
 ```bash
 python -m pip install --upgrade "graphic-pic[studio]"

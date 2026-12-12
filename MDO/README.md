@@ -330,7 +330,7 @@ python surrogate-models/scripts/run_shootout.py --dataset out/CAMPAIGN_ID/episod
 
 Use this workflow for completed `cft_hempt_27d` runs with locally available results and 97 × 129 node episodes. The [public AI Twin v3](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) supplies five models and a stability classifier. Supply your own campaign data. The `git_optics` campaign above uses a different design space.
 
-Install the 1.2.0 wheel without cloning the repository, or keep your existing editable Studio installation. Replace `PATH_TO_CAMPAIGN` with the directory containing both `results/` and `episodes/`. Port 8766 keeps Studio separate from the MDO viewer on 8765.
+Install the 1.2.1 wheel without cloning the repository, or keep your existing editable Studio installation. Replace `PATH_TO_CAMPAIGN` with the directory containing both `results/` and `episodes/`. Port 8766 keeps Studio separate from the MDO viewer on 8765.
 
 ```bash
 python -m pip install --upgrade "graphic-pic[studio]"

@@ -22,7 +22,7 @@ graphic studio --open
 
 The wheel stores weights under `~/.graphic/ai-twin-v3` and run history under `~/.graphic/studio`. Set `GRAPHIC_HOME` before downloading to use another location. For development, replace the install command with `python -m pip install -e ".[studio]"` from the repository root. Editable installs default to `out/`.
 
-Open [Studio](http://127.0.0.1:8765/), choose a design and edit a parameter. The Twin runs locally on CPU, Apple MPS with CPU, or CUDA. **Run PIC** saves the design and prediction before the solver starts. **Validation** shows field maps, residuals and convergence. Qualifying runs also show performance errors and supply local training episodes. Cloud GPU runs are optional and billable.
+Open [Studio](http://127.0.0.1:8765/), choose a design and edit a parameter. The Twin runs locally on CPU, Apple MPS with CPU, or CUDA. **Run PIC** saves the design and prediction before the solver starts. **Compare** shows the matched Twin and PIC readings, field maps, residuals and convergence. Use **Find Vertex runs** to recover a saved cloud result. Qualifying runs also show performance errors and supply local training episodes. Cloud GPU runs are optional and billable.
 
 [First run and troubleshooting](HOW_TO_USE.md#ai-twin-and-pic-validation) · [Python inference](surrogate-models/DATASET_CARD.md#quickstart-python-usage) · [Model files and fine-tuning](surrogate-models/README.md#ai-twin-v3)
 

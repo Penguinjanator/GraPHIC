@@ -49,7 +49,7 @@ graphic run git-optics --quick --device cuda
 
 ### Studio and AI Twin v3
 
-Install the 1.2.0 wheel in a fresh Python environment to run Studio without a checkout. The [public release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) contains five CFT/HEMPT models, normalization statistics and a separate stability classifier. The training corpus is separate.
+Install the 1.2.1 wheel in a fresh Python environment to run Studio without a checkout. The [public release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) contains five CFT/HEMPT models, normalization statistics and a separate stability classifier. The training corpus is separate.
 
 ```bash
 python -m pip install --upgrade "graphic-pic[studio]"
