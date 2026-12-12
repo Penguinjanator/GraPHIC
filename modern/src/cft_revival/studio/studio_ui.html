@@ -1,0 +1,2002 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<title>GraPHIC Studio</title>
+<style>
+:root{
+  --bg0:#101318; --bg1:#161a22; --bg2:#1c212b; --bg3:#262c38; --bgin:#0c0f13;
+  --line:#272d38; --line2:#363d4b;
+  --tx:#d6dbe4; --tx2:#9aa3b2; --tx3:#687181;
+  --acc:#5a94d6; --accbg:rgba(90,148,214,.14);
+  --ok:#4fae82; --warn:#d6a243; --crit:#d8605a;
+  --ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg0);color:var(--tx);
+  font:12px/1.35 var(--ui);-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.45}
+:focus{outline:none}
+:focus-visible{outline:1px solid var(--acc);outline-offset:1px}
+sub{font-size:.78em;line-height:0}
+.mono,.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#2d3441;border:2px solid var(--bg1);border-radius:5px}
+::-webkit-scrollbar-thumb:hover{background:#3b4353}
+::-webkit-scrollbar-track{background:transparent}
+
+#app{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;display:grid;
+  grid-template-columns:300px minmax(0,1fr) 320px;grid-template-rows:44px minmax(0,1fr) 24px}
+
+/* ── toolbar ─────────────────────────────────────────── */
+.tb{grid-column:1/-1;position:relative;display:flex;align-items:center;gap:8px;padding:0 10px;
+  background:var(--bg1);border-bottom:1px solid var(--line);min-width:0;white-space:nowrap}
+.brand{display:flex;align-items:center;gap:8px;padding-right:4px}
+.brand svg{display:block}
+.brand b{font-weight:650;font-size:13px;letter-spacing:.01em}
+.brand span{color:var(--tx2);font-weight:500;font-size:13px}
+.tb-sep{width:1px;height:20px;background:var(--line);flex:none}
+.tb-fill{flex:1;min-width:0}
+.tb-f{display:flex;align-items:center;gap:6px;min-width:0}
+.lbl{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3)}
+.sel{height:26px;padding:0 24px 0 8px;border:1px solid var(--line2);border-radius:3px;background:var(--bg2);
+  appearance:none;-webkit-appearance:none;min-width:0;max-width:250px;text-overflow:ellipsis;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%239aa3b2'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 8px center}
+.sel:hover{border-color:#465066}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:3px;background:var(--bgin);flex:none}
+.seg button{height:24px;padding:0 10px;border:0;background:transparent;color:var(--tx2);border-right:1px solid var(--line2)}
+.seg button:last-child{border-right:0}
+.seg button:hover{color:var(--tx)}
+.seg button.on{background:var(--bg3);color:var(--tx);box-shadow:inset 0 -2px 0 var(--acc)}
+.btn{height:26px;padding:0 10px;border:1px solid var(--line2);border-radius:3px;background:var(--bg2);
+  display:inline-flex;align-items:center;gap:6px;flex:none}
+.btn:hover:not(:disabled){background:var(--bg3);border-color:#465066}
+.btn:active:not(:disabled){background:#2c3340}
+.btn.run{background:#1f3a5c;border-color:#356196}
+.btn.run:hover:not(:disabled){background:#254671;border-color:#4276b3}
+.btn.stop:not(:disabled) svg{fill:var(--crit)}
+.btn.sm{height:22px;padding:0 8px;font-size:11.5px}
+.btn.fix{border-color:#356196;color:#a9c8ee;background:var(--accbg)}
+.btn.fix:hover:not(:disabled){background:rgba(90,148,214,.24)}
+.btn svg{fill:currentColor;flex:none}
+.pop-wrap{position:relative;flex:none}
+.pop{position:absolute;top:32px;left:0;z-index:30;width:292px;padding:10px;background:var(--bg2);
+  border:1px solid var(--line2);border-radius:3px;box-shadow:0 8px 24px rgba(0,0,0,.45);white-space:normal;
+  display:grid;grid-template-columns:auto 1fr;gap:7px 10px;align-items:center}
+.pop label{color:var(--tx2)}
+.pop .hint{grid-column:1/-1;color:var(--tx3);font-size:11px;line-height:1.4;border-top:1px solid var(--line);padding-top:7px}
+.in{height:24px;padding:0 6px;border:1px solid var(--line2);border-radius:2px;background:var(--bgin);
+  font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;min-width:0;width:100%}
+.in:focus{border-color:var(--acc);outline:none}
+select.in{font-family:var(--ui)}
+.hw{display:flex;align-items:center;gap:6px;height:26px;padding:0 9px;border:1px solid var(--line);border-radius:3px;
+  background:var(--bgin);font-family:var(--mono);font-size:11px;color:var(--tx2);flex:none}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--tx3);flex:none}
+.dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.crit{background:var(--crit)} .dot.busy{background:var(--acc)}
+.tb-prog{position:absolute;left:0;right:0;bottom:-1px;height:2px;pointer-events:none}
+.tb-prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .15s linear}
+
+/* ── docks ───────────────────────────────────────────── */
+.dock{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--bg1)}
+.dock.left{border-right:1px solid var(--line)}
+.dock.right{border-left:1px solid var(--line)}
+.dock-h{height:30px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;
+  border-bottom:1px solid var(--line)}
+.dock-t{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--tx2);font-weight:600}
+.dock-m{font-family:var(--mono);font-size:11px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dock-m b{color:var(--warn);font-weight:500}
+.tabs{display:flex;flex:none;border-bottom:1px solid var(--line);background:var(--bg1)}
+.tabs button{flex:1;height:30px;padding:0 6px;border:0;border-right:1px solid var(--line);background:transparent;color:var(--tx2);
+  position:relative;white-space:nowrap}
+.tabs button:last-child{border-right:0}
+.tabs button:hover{color:var(--tx);background:var(--bg2)}
+.tabs button.on{color:var(--tx);background:var(--bg2);box-shadow:inset 0 -2px 0 var(--acc)}
+.tabs button i{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--warn);margin-left:5px;vertical-align:1px}
+.dock-b{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+
+.grp-h{height:24px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--bg0);
+  border-bottom:1px solid var(--line);border-top:1px solid var(--line);margin-top:-1px;
+  font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);cursor:pointer;user-select:none}
+.grp-h::before{content:"";border:4px solid transparent;border-top-color:var(--tx3);border-bottom-width:0;flex:none}
+.grp.closed .grp-h::before{transform:rotate(-90deg)}
+.grp.closed .grp-b{display:none}
+.nc{text-transform:none;letter-spacing:0}
+.grp-h em{margin-left:auto;font-style:normal;text-transform:none;letter-spacing:0;font-family:var(--mono);color:var(--tx3)}
+.grp-b{padding:5px 0 7px}
+.row{display:grid;grid-template-columns:66px minmax(0,1fr) 64px 30px;align-items:center;gap:7px;height:26px;padding:0 8px 0 10px;
+  border-left:2px solid transparent}
+.row:hover{background:rgba(255,255,255,.022)}
+.row.mod{border-left-color:var(--acc)}
+.row.flash{animation:flash 1.4s ease-out}
+@keyframes flash{0%{background:rgba(90,148,214,.34)}100%{background:transparent}}
+.rl{color:var(--tx2);font-size:12px;white-space:nowrap;cursor:default;user-select:none}
+.row.mod .rl{color:var(--tx)}
+.ru{color:var(--tx3);font-size:10.5px;font-family:var(--mono)}
+.rn{height:21px;padding:0 5px;text-align:right;border:1px solid var(--line);border-radius:2px;background:var(--bgin);
+  font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;width:100%;min-width:0;-moz-appearance:textfield}
+.rn::-webkit-outer-spin-button,.rn::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.rn:hover{border-color:var(--line2)}
+.rn:focus{border-color:var(--acc);outline:none;background:#0a0d11}
+.rs{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;cursor:pointer;--p:50%}
+.rs::-webkit-slider-runnable-track{height:2px;background:linear-gradient(90deg,#5d82b3 var(--p),var(--line2) var(--p))}
+.rs::-moz-range-track{height:2px;background:var(--line2)}
+.rs::-moz-range-progress{height:2px;background:#5d82b3}
+.rs::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:13px;margin-top:-6px;border-radius:2px;background:#c3cad6;border:1px solid #0c0f13}
+.rs::-moz-range-thumb{width:8px;height:12px;border-radius:2px;background:#c3cad6;border:1px solid #0c0f13}
+.rs:hover::-webkit-slider-thumb{background:#fff}
+.rs:focus-visible{outline:none}
+.rs:focus-visible::-webkit-slider-thumb{background:#fff;box-shadow:0 0 0 1px var(--acc)}
+.mat{display:grid;grid-template-columns:66px 1fr;align-items:center;gap:7px;padding:3px 8px 3px 12px}
+.mat .seg{width:100%}
+.mat .seg button{flex:1;font-size:11.5px}
+.ro{display:flex;justify-content:space-between;gap:8px;padding:2px 10px 2px 12px;color:var(--tx2)}
+.ro span:last-child{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;color:var(--tx)}
+.ro u{text-decoration:none;color:var(--tx3);margin-left:3px}
+.hint{color:var(--tx3);font-size:11px;padding:6px 12px 10px;line-height:1.45}
+
+/* ── center ──────────────────────────────────────────── */
+.center{display:grid;grid-template-rows:34px minmax(0,1fr) 22px 190px;min-width:0;min-height:0;background:var(--bg0)}
+.center.deck-min{grid-template-rows:34px minmax(0,1fr) 22px 26px}
+.vtb{display:flex;align-items:center;gap:8px;padding:0 8px;background:var(--bg1);border-bottom:1px solid var(--line);
+  min-width:0;white-space:nowrap;overflow:hidden}
+.vtb .seg button{padding:0 9px}
+.tg{height:24px;padding:0 8px;border:1px solid var(--line2);border-radius:3px;background:transparent;color:var(--tx3);
+  display:inline-flex;align-items:center;gap:5px;flex:none}
+.tg::before{content:"";width:6px;height:6px;border:1px solid var(--tx3);border-radius:1px}
+.tg:hover:not(:disabled){color:var(--tx)}
+.tg.on{color:var(--tx);background:var(--bg2)}
+.tg.on::before{background:var(--acc);border-color:var(--acc)}
+.stage{position:relative;min-width:0;min-height:0;overflow:hidden;background:var(--bg0)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+.stage canvas.pan{cursor:grabbing}
+.probe{display:flex;align-items:center;gap:0;padding:0 8px;background:var(--bg1);border-top:1px solid var(--line);
+  font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden}
+.probe .pf{display:inline-flex;gap:5px;padding:0 9px;border-right:1px solid var(--line);height:21px;align-items:center}
+.probe .pf:first-child{padding-left:2px}
+.probe .pf b{font-weight:400;color:var(--tx);display:inline-block;min-width:52px;text-align:right}
+.probe .pr{margin-left:auto;padding-left:10px;overflow:hidden;text-overflow:ellipsis}
+.deck{display:flex;flex-direction:column;min-height:0;min-width:0;border-top:1px solid var(--line);background:var(--bg1)}
+.deck-h{height:26px;flex:none;display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.deck-h .tabs{border-bottom:0;height:25px}
+.deck-h .tabs button{flex:none;height:25px;padding:0 12px;border-right:1px solid var(--line)}
+.deck-src{margin-left:auto;padding:0 10px;font-family:var(--mono);font-size:10.5px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ic{width:26px;height:25px;border:0;border-left:1px solid var(--line);background:transparent;color:var(--tx2);flex:none}
+.ic:hover{background:var(--bg2);color:var(--tx)}
+.cnt{font-family:var(--mono);font-size:10px;color:var(--tx3);margin-left:4px}
+.deck-b{flex:1;min-height:0;display:flex;flex-direction:column}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));height:57px;flex:none;border-bottom:1px solid var(--line)}
+.kpi{padding:5px 10px 0;border-right:1px solid var(--line);min-width:0;overflow:hidden;white-space:nowrap}
+.kpi:last-child{border-right:0}
+.kl{font-size:10.5px;letter-spacing:.02em;color:var(--tx3)}
+.kv{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:17px;line-height:22px;color:var(--tx)}
+.kv i{font-style:normal;font-size:10.5px;color:var(--tx3);margin-left:4px}
+.ks{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:10.5px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis}
+.kpi.stale .kv{color:var(--tx2)}
+.gbar{position:relative;height:4px;margin-top:5px;background:var(--bgin);border:1px solid var(--line)}
+.gbar i{position:absolute;left:0;top:0;bottom:0;background:var(--ok)}
+.gbar s{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--tx)}
+.scopes{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--bg0)}
+.scope{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--line)}
+.scope:last-child{border-right:0}
+.scope-h{display:flex;justify-content:space-between;gap:6px;padding:3px 8px 0;font-size:10.5px;color:var(--tx3);white-space:nowrap}
+.scope-h b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:400;color:var(--tx)}
+.scope svg{flex:1;min-height:0;width:100%;display:block}
+.logbar{display:flex;align-items:center;gap:8px;height:24px;flex:none;padding:0 8px;border-bottom:1px solid var(--line);color:var(--tx3);font-size:11px}
+#log{flex:1;min-height:0;overflow-y:auto;background:var(--bgin);padding:4px 8px;font-family:var(--mono);font-size:11px;line-height:16px;
+  white-space:pre-wrap;word-break:break-word;user-select:text}
+#log div{display:flex;gap:8px}
+#log time{color:var(--tx3);flex:none}
+#log em{font-style:normal;color:#7fa6d6;flex:none;width:52px}
+#log .w em{color:var(--warn)} #log .e em,#log .e span{color:var(--crit)} #log .g em{color:var(--ok)}
+
+/* ── right dock content ──────────────────────────────── */
+.sec{border-bottom:1px solid var(--line)}
+.sec-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:8px 10px 4px;
+  font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3)}
+.sec-h em{font-style:normal;text-transform:none;letter-spacing:0;font-family:var(--mono);font-size:10.5px;color:var(--tx3);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sec-b{padding:0 10px 9px}
+.verdict{display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid var(--line);border-left:3px solid var(--tx3)}
+.verdict.ok{border-left-color:var(--ok)} .verdict.warn{border-left-color:var(--warn)} .verdict.crit{border-left-color:var(--crit)}
+.verdict h3{margin:0;font-size:13px;font-weight:600;letter-spacing:.02em}
+.verdict p{margin:2px 0 0;color:var(--tx3);font-size:11px;font-family:var(--mono);overflow-wrap:anywhere}
+.t-ok{color:var(--ok)} .t-warn{color:var(--warn)} .t-crit{color:var(--crit)} .t-dim{color:var(--tx3)}
+.kvr{display:flex;justify-content:space-between;gap:10px;padding:1.5px 0;color:var(--tx2)}
+.kvr>span:last-child{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;color:var(--tx);text-align:right}
+.ga{margin:7px 0 3px}
+.ga-h{display:flex;justify-content:space-between;gap:8px;color:var(--tx2)}
+.ga-h b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:400;font-size:11.5px;color:var(--tx)}
+.ga-t{position:relative;height:6px;margin:4px 0 13px;background:var(--bgin);border:1px solid var(--line)}
+.ga-t i{position:absolute;top:0;bottom:0;left:0;background:var(--tx3)}
+.ga-t i.ok{background:var(--ok)} .ga-t i.warn{background:var(--warn)} .ga-t i.crit{background:var(--crit)}
+.ga-t i.band{background:rgba(79,174,130,.2);border-left:1px solid rgba(79,174,130,.7);border-right:1px solid rgba(79,174,130,.7)}
+.ga-t s{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--tx2)}
+.ga-t s span{position:absolute;top:9px;left:0;transform:translateX(-50%);font:10px var(--mono);color:var(--tx3);white-space:nowrap}
+.ga-t u{position:absolute;top:-3px;width:5px;height:10px;margin-left:-2.5px;background:var(--tx);border:1px solid var(--bgin);border-radius:1px}
+.ga-t.zero::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--tx3)}
+table.cmp{width:100%;border-collapse:collapse;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11px}
+table.cmp th{font:10.5px var(--ui);letter-spacing:.02em;color:var(--tx3);font-weight:500;text-align:right;padding:2px 0 3px;border-bottom:1px solid var(--line)}
+table.cmp th:first-child,table.cmp td:first-child{text-align:left;font-family:var(--ui);color:var(--tx2);font-size:11.5px}
+table.cmp td{text-align:right;padding:2.5px 0 2.5px 6px;border-bottom:1px solid rgba(39,45,56,.6)}
+table.cmp tr:last-child td{border-bottom:0}
+.flag{padding:6px 8px;margin:0 0 5px;background:var(--bg0);border:1px solid var(--line);border-left:2px solid var(--tx3)}
+.flag.critical{border-left-color:var(--crit)} .flag.warning{border-left-color:var(--warn)} .flag.info{border-left-color:var(--acc)}
+.flag h4{margin:0;font-size:12px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
+.flag h4 span{font:10px var(--mono);color:var(--tx3);font-weight:400;text-transform:uppercase}
+.flag code{display:block;font:10px var(--mono);color:var(--tx3);margin:1px 0 3px}
+.flag p{margin:0;color:var(--tx2);font-size:11.5px;line-height:1.45}
+.act{padding:6px 8px;margin:0 0 5px;background:var(--bg0);border:1px solid var(--line)}
+.act p{margin:0 0 6px;color:var(--tx2);font-size:11.5px;line-height:1.45}
+.act .fx{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.act .fx small{color:var(--tx3);font-size:10.5px}
+.cause{margin:0 0 5px;padding:0 0 0 12px;position:relative;color:var(--tx2);font-size:11.5px;line-height:1.45}
+.cause::before{content:"";position:absolute;left:1px;top:6px;width:4px;height:4px;background:var(--tx3)}
+.none{color:var(--tx3);font-size:11.5px;padding:1px 0}
+.undo{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--accbg);border-bottom:1px solid var(--line);font-size:11.5px}
+.undo span{flex:1;min-width:0;color:var(--tx);font-family:var(--mono);font-size:11px;line-height:1.4}
+.runs{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.runs button{height:36px;padding:3px 8px;text-align:left;border:1px solid var(--line2);border-radius:3px;background:var(--bg2);
+  display:flex;flex-direction:column;justify-content:center;min-width:0}
+.runs button:hover{background:var(--bg3)}
+.runs button.on{border-color:var(--acc);background:var(--accbg)}
+.runs button b{font:500 11.5px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.runs button span{font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pathrow{display:flex;gap:5px;margin-top:7px}
+.ring{display:flex;align-items:center;gap:12px;padding:10px;border-bottom:1px solid var(--line)}
+.ring svg{flex:none}
+.ring h3{margin:0;font-size:13px;font-weight:600}
+.ring p{margin:2px 0 0;font:11px var(--mono);color:var(--tx3);overflow-wrap:anywhere;line-height:1.4}
+.mode{display:grid;grid-template-columns:34px 1fr 74px;align-items:center;gap:7px;height:18px;font:11px var(--mono);color:var(--tx2)}
+.mode div{height:6px;background:var(--bgin);border:1px solid var(--line);position:relative}
+.mode div i{position:absolute;left:0;top:0;bottom:0;background:#56627a}
+.mode.star{color:var(--tx)} .mode.star div i{background:var(--acc)}
+.mode span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+
+/* ── status bar ──────────────────────────────────────── */
+.sb{grid-column:1/-1;display:flex;align-items:center;background:var(--bg1);border-top:1px solid var(--line);
+  font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden}
+.sb>div{display:flex;align-items:center;gap:6px;height:100%;padding:0 10px;border-right:1px solid var(--line)}
+.sb>div b{font-weight:400;color:var(--tx2)}
+.sb .st{min-width:230px;color:var(--tx)}
+.sb .fill{flex:1;border-right:0}
+.sb>div:last-child{border-right:0;border-left:1px solid var(--line)}
+
+@media (max-width:1679px){.x-wide{display:none}}
+@media (max-width:1360px){
+  #app{grid-template-columns:284px minmax(0,1fr) 300px}
+  .row{grid-template-columns:62px minmax(0,1fr) 62px 28px;gap:6px}
+  .brand span,.tb-f .lbl{display:none}
+  .vtb{gap:5px}
+  .vtb .tb-sep,#btnFit{display:none}
+  .vtb .seg button{padding:0 7px}
+  .tg{padding:0 6px}
+}
+@media (max-width:1180px){
+  #app{grid-template-columns:268px minmax(0,1fr) 280px}
+  .x-mid{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- ════════ TOP APP TOOLBAR ════════ -->
+<header class="tb">
+  <div class="brand" title="GraPHIC Studio — Graph-Captured Plasma Hybrid-Implicit Code">
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+      <rect x=".5" y=".5" width="17" height="17" rx="2" fill="#1c212b" stroke="#465066"/>
+      <path d="M3 12.5 6.2 6.5 9 9.8 11.8 5 15 12.5" fill="none" stroke="#5a94d6" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="M3 9h12" stroke="#687181" stroke-width=".8" stroke-dasharray="1.5 1.5"/>
+    </svg>
+    <b>GraPHIC</b><span>Studio</span>
+  </div>
+  <div class="tb-sep"></div>
+  <label class="tb-f"><span class="lbl">Design</span><select class="sel" id="presetSel" title="Verified champion presets (GET /api/presets)"></select></label>
+  <div class="seg" id="modeSeg" title="Field source shown in the viewport">
+    <button type="button" data-mode="twin" class="on">AI Twin v3</button>
+    <button type="button" data-mode="pic">Live PIC SSE</button>
+  </div>
+  <div class="tb-sep"></div>
+  <button type="button" class="btn run" id="btnRun" title="POST /api/sim/start and stream frames over SSE">
+    <svg width="9" height="10" viewBox="0 0 9 10"><path d="M0 0l9 5-9 5z"/></svg>Run PIC</button>
+  <button type="button" class="btn stop" id="btnStop" disabled title="POST /api/sim/stop">
+    <svg width="9" height="9" viewBox="0 0 9 9"><path d="M0 0h9v9H0z"/></svg>Stop</button>
+  <div class="pop-wrap">
+    <button type="button" class="btn" id="btnPicCfg" title="PIC run settings" aria-expanded="false">
+      <span class="mono" id="picCfgSum">60 steps · Δ5 · cpu</span>
+      <svg width="8" height="5" viewBox="0 0 8 5"><path d="M0 0l4 5 4-5z"/></svg></button>
+    <div class="pop" id="picPop" hidden>
+      <label for="simSolver">Solver</label><select class="in" id="simSolver"><option value="cft_hempt">Active 27D CFT/HEMPT</option><option value="spt100">SPT-100 Reference</option></select>
+      <label for="simSteps">Steps</label><input class="in" id="simSteps" type="number" min="5" max="50000" step="5" value="60" />
+      <label for="simInterval">Frame interval</label><input class="in" id="simInterval" type="number" min="1" max="5000" step="1" value="5" />
+      <label for="simDevice">Device</label><select class="in" id="simDevice"><option value="cpu">cpu</option><option value="cuda">cuda</option></select>
+      <label for="simQuick">Quick case</label><span><input id="simQuick" type="checkbox" checked /> <span class="t-dim">400 pairs (off: 4000)</span></span>
+      <div class="hint">Builds and runs your active 27D cut-cell bore, beveled/Halbach Sm<sub>2</sub>Co<sub>17</sub> magnets, ceramic wall (Al<sub>2</sub>O<sub>3</sub>/BN), and V<sub>a</sub> directly in GraPHIC PIC2D, streaming live φ and n<sub>e</sub> fields over SSE (or switch Solver to SPT-100).</div>
+    </div>
+  </div>
+  <div class="tb-fill"></div>
+  <button type="button" class="btn" id="btnExport" title="Download the current 27D design with its latest prediction">
+    <svg width="10" height="10" viewBox="0 0 10 10"><path d="M4.3 0h1.4v5l1.9-1.9 1 1L5 7.7 1.4 4.1l1-1L4.3 5zM0 8.6h10V10H0z"/></svg><span>Export<span class="x-mid"> Design JSON</span></span></button>
+  <button type="button" class="btn" id="btnReset" title="Restore the active preset's parameters">Reset</button>
+  <div class="hw" id="hw" title="Compute device and surrogate ensemble status (GET /api/health)"><i class="dot" id="hwDot"></i><span id="hwTxt">connecting…</span></div>
+  <div class="tb-prog"><i id="picProg"></i></div>
+</header>
+
+<!-- ════════ LEFT INSPECTOR DOCK ════════ -->
+<aside class="dock left" aria-label="Design inspector">
+  <div class="dock-h"><span class="dock-t">Inspector</span><span class="dock-m" id="designTag">—</span></div>
+  <div class="tabs" id="inspTabs" role="tablist"></div>
+  <div class="dock-b" id="inspBody"></div>
+</aside>
+
+<!-- ════════ CENTER VIEWPORT + TELEMETRY DECK ════════ -->
+<section class="center" id="center" aria-label="Engineering viewport">
+  <div class="vtb">
+    <div class="seg" id="viewSeg">
+      <button type="button" data-view="dual" class="on" title="Upper half φ, lower half log₁₀ nₑ about the thruster axis (1)">Dual<span class="x-wide"> Split</span> φ + n<sub>e</sub></button>
+      <button type="button" data-view="phi" title="Plasma potential (2)"><span class="x-wide">Potential </span>φ</button>
+      <button type="button" data-view="ne" title="Electron density (3)"><span class="x-wide">Density </span>log₁₀ n<sub>e</sub></button>
+      <button type="button" data-view="cad" title="True-aspect section with magnet stack and flux lines (4)">1:1 CAD<span class="x-wide"> &amp; Magnetics</span></button>
+    </div>
+    <div class="tb-sep"></div>
+    <select class="sel" id="cmapSel" title="Colormap" style="flex:none;width:92px">
+      <option value="inferno">Inferno</option><option value="turbo">Turbo</option><option value="viridis">Viridis</option>
+    </select>
+    <button type="button" class="tg on" id="tgMirror" title="Mirror the half-plane about the axis">±r Mirror</button>
+    <button type="button" class="tg on" id="tgGeom" title="Overlay ceramic bore, magnets and exit plane"><span>Geometry<span class="x-wide"> Overlay</span></span></button>
+    <button type="button" class="tg" id="tgB" title="Magnetic flux lines ψ = const from the magnet stack">B-lines</button>
+    <button type="button" class="tg on" id="tgProbe" title="Crosshair probe; click to pin, Esc to clear"><span>Crosshair<span class="x-wide"> Probe</span></span></button>
+    <div class="tb-fill"></div>
+    <button type="button" class="btn sm" id="btnFit" title="Fit view (F or double-click)">Fit</button>
+  </div>
+  <div class="stage" id="stage"><canvas id="cv"></canvas></div>
+  <div class="probe" id="probe">
+    <span class="pf">z <b id="pz">—</b> mm</span>
+    <span class="pf">r <b id="pr">—</b> mm</span>
+    <span class="pf">φ <b id="pphi">—</b> V</span>
+    <span class="pf">log₁₀ nₑ <b id="pne">—</b></span>
+    <span class="pf">|B| <b id="pb">—</b> mT</span>
+    <span class="pr" id="pscale"></span>
+  </div>
+  <div class="deck" id="deck">
+    <div class="deck-h">
+      <div class="tabs" id="deckTabs">
+        <button type="button" data-t="tele" class="on">Telemetry</button>
+        <button type="button" data-t="log">Solver Console<span class="cnt" id="logCnt">0</span></button>
+      </div>
+      <span class="deck-src" id="deckSrc"></span>
+      <button type="button" class="ic" id="deckToggle" title="Collapse telemetry deck" aria-expanded="true">
+        <svg width="8" height="5" viewBox="0 0 8 5"><path d="M0 0l4 5 4-5z" fill="currentColor"/></svg></button>
+    </div>
+    <div class="deck-b" id="paneTele">
+      <div class="kpis" id="kpis">
+        <div class="kpi" id="kT"><div class="kl">Thrust</div><div class="kv"><span>—</span><i>mN</i></div><div class="ks">&nbsp;</div></div>
+        <div class="kpi" id="kIsp"><div class="kl">I<sub>sp</sub> anode</div><div class="kv"><span>—</span><i>s</i></div><div class="ks">&nbsp;</div></div>
+        <div class="kpi" id="kEta"><div class="kl">η<sub>a</sub> anode efficiency</div><div class="kv"><span>—</span><i>%</i></div><div class="ks">&nbsp;</div></div>
+        <div class="kpi" id="kTh"><div class="kl">θ<sub>90</sub> divergence</div><div class="kv"><span>—</span><i>°</i></div><div class="ks">&nbsp;</div></div>
+        <div class="kpi" id="kLife"><div class="kl">Wall life</div><div class="kv"><span>—</span><i>khr</i></div><div class="ks">&nbsp;</div></div>
+        <div class="kpi" id="kPs"><div class="kl">P(stable) · gate 0.70</div><div class="kv"><span>—</span></div>
+          <div class="gbar" title="Calibrated v3 stability guard; dispatch gate at 0.70"><i id="psFill"></i><s style="left:70%"></s></div></div>
+      </div>
+      <div class="scopes">
+        <div class="scope"><div class="scope-h"><span>T [mN]</span><b id="scV0">—</b></div><svg id="sc0"></svg></div>
+        <div class="scope"><div class="scope-h"><span>I<sub>a</sub> [A]</span><b id="scV1">—</b></div><svg id="sc1"></svg></div>
+        <div class="scope"><div class="scope-h"><span>φ<sub>p85</sub> [V]</span><b id="scV2">—</b></div><svg id="sc2"></svg></div>
+        <div class="scope"><div class="scope-h"><span id="scN3">N<sub>p</sub></span><b id="scV3">—</b></div><svg id="sc3"></svg></div>
+      </div>
+    </div>
+    <div class="deck-b" id="paneLog" hidden>
+      <div class="logbar"><span id="logInfo">Requests, SSE frames and solver events</span><div class="tb-fill"></div>
+        <button type="button" class="btn sm" id="logClear">Clear</button></div>
+      <div id="log" role="log" aria-live="off"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════ RIGHT DIAGNOSTICS DOCK ════════ -->
+<aside class="dock right" aria-label="Diagnostics and analysis">
+  <div class="dock-h"><span class="dock-t">Diagnostics</span><span class="dock-m" id="diagTag"></span></div>
+  <div class="tabs" id="rightTabs" role="tablist">
+    <button type="button" data-t="guard" class="on">Pre-PIC Guard</button>
+    <button type="button" data-t="run">Run Diagnostics</button>
+  </div>
+  <div class="dock-b" id="paneGuard"></div>
+  <div class="dock-b" id="paneRun" hidden>
+    <div class="sec">
+      <div class="sec-h"><span>Verified runs on disk</span><em>POST /api/diagnose</em></div>
+      <div class="sec-b">
+        <div class="runs" id="runs"></div>
+        <div class="pathrow">
+          <input class="in" id="diagPath" type="text" spellcheck="false" placeholder="out/…/results/&lt;run&gt;.json, .npz or run directory" />
+          <button type="button" class="btn sm" id="diagGo" style="height:24px">Diagnose</button>
+        </div>
+      </div>
+    </div>
+    <div id="report"></div>
+  </div>
+</aside>
+
+<!-- ════════ STATUS BAR ════════ -->
+<footer class="sb">
+  <div class="st"><i class="dot" id="sbDot"></i><span id="sbStatus">Starting…</span></div>
+  <div title="Server-side warm inference time / browser round trip">latency <b id="sbLat">—</b></div>
+  <div title="Field grid delivered to the viewport">grid <b id="sbGrid">—</b></div>
+  <div>device <b id="sbDev">—</b></div>
+  <div class="x-mid">engine <b id="sbEng">—</b></div>
+  <div class="fill"></div>
+  <div title="API endpoint"><b id="sbEnd">—</b></div>
+</footer>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ═══════════════ configuration ═══════════════ */
+const $ = (id) => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+const API = (qs.get('api') || (location.protocol.startsWith('http') ? location.origin : 'http://127.0.0.1:8765')).replace(/\/$/, '');
+
+/* 27D fallback = cv2_v3p_05 (the server's own normalisation base), used only until /api/presets answers */
+const FALLBACK = {v_anode_v:401.1020015925169,mass_flow_sccm:4.505030593834817,r_anode_mm:12.98914653249085,r_c1_mm:5.242063176818192,
+  r_c2_mm:12.547107480466366,r_exit_mm:9.468880152329803,l_stage1_mm:18.00381851568818,l_stage2_mm:20.53063528239727,
+  l_stage3_mm:18.754809698089957,wall_thickness_mm:3.338381413836032,wall_eps_r:9.8,b_rem_m1_t:0.8386429882608354,
+  b_rem_m2_t:0.9646033296827228,b_rem_m3_t:1.231090746028349,magnet_thick_mm:9.13082274235785,exit_ring_shift_mm:0.14425350911915302,
+  aux_magnet_ratio:0.4718057222664357,m1_dr_in_a_mm:3.1997714210301638,m1_dr_in_b_mm:6.239402354229242,m2_dr_in_a_mm:5.567854463122785,
+  m2_dr_in_b_mm:4.9352733343839645,m3_dr_in_a_mm:5.895950763486326,m3_dr_in_b_mm:1.7769055063836277,mag_tilt_m1_deg:18.58711000531912,
+  mag_tilt_m2_deg:14.496545288711786,mag_tilt_m3_deg:-26.97821231558919,mag_tilt_aux_deg:-55.99790956825018};
+const PRESET_IDS = ['cv2_v3p_05', 'cv2_26d_s2_163', 'cv2_26d_s2_130', 'cv2_16d_s2_084'];
+const CATEGORY = {prospective_champion:'balanced champion', stage2_champion:'Halbach long-life', narrow_plume:'narrow plume', cots_high_thrust:'COTS high-thrust'};
+
+const TABS = [{id:'op', name:'Operating'}, {id:'bore', name:'Bore Geometry'}, {id:'mag', name:'Halbach & Bevels'}];
+const P = (tab, group, key, label, unit, min, max, step, dp, desc) => ({tab, group, key, label, unit, min, max, step, dp, desc});
+const PARAMS = [
+  P('op','Discharge','v_anode_v','V<sub>a</sub>','V',300,700,1,1,'Anode potential'),
+  P('op','Discharge','mass_flow_sccm','ṁ','sccm',2,12,0.01,3,'Xenon anode mass flow'),
+  P('bore','Station radii','r_anode_mm','r<sub>anode</sub>','mm',4.5,18,0.05,2,'Bore radius at the anode, z = 0'),
+  P('bore','Station radii','r_c1_mm','r<sub>c1</sub>','mm',4.5,18,0.05,2,'Bore radius at cusp 1'),
+  P('bore','Station radii','r_c2_mm','r<sub>c2</sub>','mm',4.5,18,0.05,2,'Bore radius at cusp 2'),
+  P('bore','Station radii','r_exit_mm','r<sub>exit</sub>','mm',5,19,0.05,2,'Bore radius at the exit plane'),
+  P('bore','Stage lengths','l_stage1_mm','l<sub>stage1</sub>','mm',8,26,0.05,2,'Anode to cusp 1'),
+  P('bore','Stage lengths','l_stage2_mm','l<sub>stage2</sub>','mm',8,26,0.05,2,'Cusp 1 to cusp 2'),
+  P('bore','Stage lengths','l_stage3_mm','l<sub>stage3</sub>','mm',7,24,0.05,2,'Cusp 2 to exit'),
+  P('bore','Ceramic wall','wall_thickness_mm','t<sub>wall</sub>','mm',1.2,4.5,0.01,2,'Ceramic wall thickness'),
+  P('mag','Magnetization tilt','mag_tilt_m1_deg','θ<sub>M1</sub>','deg',-60,60,0.1,1,'Stage 1 magnetization tilt from the axis'),
+  P('mag','Magnetization tilt','mag_tilt_m2_deg','θ<sub>M2</sub>','deg',-60,60,0.1,1,'Stage 2 magnetization tilt from the axis'),
+  P('mag','Magnetization tilt','mag_tilt_m3_deg','θ<sub>M3</sub>','deg',-65,65,0.1,1,'Exit stage tilt; inward shielding band is −42° to −25°'),
+  P('mag','Magnetization tilt','mag_tilt_aux_deg','θ<sub>aux</sub>','deg',-80,80,0.1,1,'Auxiliary exit ring tilt'),
+  P('mag','Exit ring','exit_ring_shift_mm','Δz<sub>exit</sub>','mm',-4,4,0.01,2,'Axial shift of the exit magnet ring'),
+  P('mag','Exit ring','aux_magnet_ratio','k<sub>aux</sub>','×B₃',-0.85,0.85,0.005,3,'Auxiliary ring remanence as a fraction of B_rem,3'),
+  P('mag','Bevels <span class="nc">Δr<sub>in</sub></span>','m1_dr_in_a_mm','Δr<sub>1a</sub>','mm',0.5,8.5,0.05,2,'M1 inner standoff, upstream face'),
+  P('mag','Bevels <span class="nc">Δr<sub>in</sub></span>','m1_dr_in_b_mm','Δr<sub>1b</sub>','mm',0.5,8.5,0.05,2,'M1 inner standoff, downstream face'),
+  P('mag','Bevels <span class="nc">Δr<sub>in</sub></span>','m2_dr_in_a_mm','Δr<sub>2a</sub>','mm',0.5,8.5,0.05,2,'M2 inner standoff, upstream face'),
+  P('mag','Bevels <span class="nc">Δr<sub>in</sub></span>','m2_dr_in_b_mm','Δr<sub>2b</sub>','mm',0.5,8.5,0.05,2,'M2 inner standoff, downstream face'),
+  P('mag','Bevels <span class="nc">Δr<sub>in</sub></span>','m3_dr_in_a_mm','Δr<sub>3a</sub>','mm',0.5,8.5,0.05,2,'M3 inner standoff, upstream face'),
+  P('mag','Bevels <span class="nc">Δr<sub>in</sub></span>','m3_dr_in_b_mm','Δr<sub>3b</sub>','mm',0.5,8.5,0.05,2,'M3 inner standoff, downstream face'),
+  P('mag','<span class="nc">Sm<sub>2</sub>Co<sub>17</sub></span> remanence','b_rem_m1_t','B<sub>rem,1</sub>','T',0.6,1.45,0.005,3,'Stage 1 remanence (+z)'),
+  P('mag','<span class="nc">Sm<sub>2</sub>Co<sub>17</sub></span> remanence','b_rem_m2_t','B<sub>rem,2</sub>','T',0.6,1.45,0.005,3,'Stage 2 remanence (−z)'),
+  P('mag','<span class="nc">Sm<sub>2</sub>Co<sub>17</sub></span> remanence','b_rem_m3_t','B<sub>rem,3</sub>','T',0.6,1.45,0.005,3,'Stage 3 remanence (+z)'),
+  P('mag','<span class="nc">Sm<sub>2</sub>Co<sub>17</sub></span> remanence','magnet_thick_mm','t<sub>mag</sub>','mm',5,13,0.05,2,'Radial magnet thickness'),
+];
+const PBY = Object.fromEntries(PARAMS.map((p) => [p.key, p]));
+const PLAIN = {v_anode_v:'V_a', mass_flow_sccm:'ṁ', wall_eps_r:'ε_r', wall_thickness_mm:'t_wall', mag_tilt_m3_deg:'θ_M3',
+  m3_dr_in_a_mm:'Δr_3a', m3_dr_in_b_mm:'Δr_3b', b_rem_m3_t:'B_rem,3'};
+
+const RUNS = [
+  {id:'v3p05', name:'cv2_v3p_05', note:'champion · 401 V', preset:'cv2_v3p_05', path:'out/cft_hempt_cleanv2_v3_prospective_32/results/cv2_v3p_05.json'},
+  {id:'v300', name:'v300', note:'guard trip · 300 V', preset:'cv2_v3p_05', path:'out/cft_hempt_cleanv2_v3p05_qual/results/cv2_v3p05_v300.json'},
+  {id:'v700', name:'v700', note:'qualification · 700 V', preset:'cv2_v3p_05', path:'out/cft_hempt_cleanv2_v3p05_qual/results/cv2_v3p05_v700.json'},
+  {id:'s2130', name:'s2_130', note:'narrow plume · BN', preset:'cv2_26d_s2_130', path:'out/cft_hempt_cleanv2_26d_w1_192/results/cv2_26d_s2_130.json'},
+  {id:'s2084', name:'s2_084', note:'COTS stepped ring', preset:'cv2_16d_s2_084', path:'out/cft_hempt_cleanv2_16d_w1_128/results/cv2_16d_s2_084.json'},
+];
+
+/* ═══════════════ pure geometry + magnetics (mirrors MDO/problems/cft_hempt.py) ═══════════════ */
+/*<pure>*/
+const PLUME_R_MM = 48, CH_CELLS = 68, AX_CELLS = 128, R_CELLS = 96;
+function wallR(wall, z) {
+  if (z <= wall[0][0]) return wall[0][1];
+  for (let i = 1; i < wall.length; i++) {
+    if (z <= wall[i][0]) {
+      const a = wall[i - 1], b = wall[i], t = (z - a[0]) / Math.max(b[0] - a[0], 1e-12);
+      return a[1] + t * (b[1] - a[1]);
+    }
+  }
+  return wall[wall.length - 1][1];
+}
+function resolveLayout(p) {
+  const rA = p.r_anode_mm, r1 = p.r_c1_mm, r2 = p.r_c2_mm, rE = p.r_exit_mm;
+  const zc1 = p.l_stage1_mm, zc2 = zc1 + p.l_stage2_mm, zE = zc2 + p.l_stage3_mm;
+  const t = p.wall_thickness_mm, tm = p.magnet_thick_mm, dz3 = p.exit_ring_shift_mm;
+  const dz = zE / CH_CELLS, zMax = zE + (AX_CELLS - CH_CELLS) * dz, dr = PLUME_R_MM / R_CELLS;
+  const wall = [[0, rA], [zc1, r1], [zc2, r2], [zE, rE]];
+  const cl = 0.5, sp = 0.4, maxRin = PLUME_R_MM - 12.5, maxRout = PLUME_R_MM - 9.5;
+  const z1a = sp, z1b = Math.max(z1a + 2, zc1 - sp), z2a = zc1 + sp, z2b = Math.max(z2a + 2, zc2 - sp);
+  let z3a = Math.max(zc2 + sp, zc2 + sp + dz3), z3b = Math.min(zE - 0.3, zE - sp + dz3);
+  if (z3b - z3a < 2.5) { z3b = Math.min(zE - 0.3, z3a + 2.5); z3a = Math.max(zc2 + sp, z3b - 2.5); }
+  const ring = (name, za, zb, brem, tilt, dra, drb) => {
+    const ra = Math.min(wallR(wall, za) + t + Math.max(dra, cl), maxRin);
+    const rb = Math.min(wallR(wall, zb) + t + Math.max(drb, cl), maxRin);
+    const roa = Math.min(Math.max(ra + tm, ra + 3), maxRout), rob = Math.min(Math.max(rb + tm, rb + 3), maxRout);
+    return {name, za, zb, rinA: ra, rinB: rb, routA: roa, routB: rob, rout: Math.max(roa, rob), brem, tilt};
+  };
+  const rings = [
+    ring('M1', z1a, z1b, +p.b_rem_m1_t, p.mag_tilt_m1_deg, p.m1_dr_in_a_mm, p.m1_dr_in_b_mm),
+    ring('M2', z2a, z2b, -p.b_rem_m2_t, p.mag_tilt_m2_deg, p.m2_dr_in_a_mm, p.m2_dr_in_b_mm),
+    ring('M3', z3a, z3b, +p.b_rem_m3_t, p.mag_tilt_m3_deg, p.m3_dr_in_a_mm, p.m3_dr_in_b_mm),
+  ];
+  const auxIn = rings[2].rout + 0.8, auxOut = Math.min(auxIn + 4, maxRout);
+  if (Math.abs(p.aux_magnet_ratio) > 1e-4 && auxOut > auxIn + 1) {
+    const zb = zE - 0.3, za = Math.max(zc2 + sp, zb - 4);
+    rings.push({name: 'AUX', za, zb, rinA: auxIn, rinB: auxIn, routA: auxOut, routB: auxOut, rout: auxOut,
+      brem: p.aux_magnet_ratio * p.b_rem_m3_t, tilt: p.mag_tilt_aux_deg, aux: true});
+  }
+  const maxMag = Math.max(...rings.map((g) => g.rout));
+  const housing = Math.min(maxMag + 1.5, PLUME_R_MM - 8);
+  const cathRout = Math.min(Math.max(2.2 * rE, 25), PLUME_R_MM - 2 * dr);
+  const cathZb = zMax - 0.5 * dz, cathZa = Math.max(zE + 4 * dz, cathZb - Math.max(2.5, 3 * dz));
+  return {wall, zc1, zc2, zE, zMax, dz, dr, t, rings, housing, maxMag, R: PLUME_R_MM,
+    cath: {za: cathZa, zb: cathZb, rin: Math.max(0.5, dr), rout: cathRout},
+    rMin: Math.min(rA, r1, r2, rE), al2o3: p.wall_eps_r >= 7, va: p.v_anode_v};
+}
+const GLX = [-0.8611363115940526, -0.3399810435848563, 0.3399810435848563, 0.8611363115940526];
+const GLW = [0.3478548451374538, 0.6521451548625461, 0.6521451548625461, 0.3478548451374538];
+/* Amperian bound-current loops [radius mm, z mm, strength T·mm] with the solver's 4-point Gauss–Legendre faces */
+function buildLoops(L) {
+  const out = [];
+  for (const g of L.rings) {
+    if (Math.abs(g.brem) <= 1e-12 || g.zb <= g.za) continue;
+    const th = g.tilt * Math.PI / 180, mz = g.brem * Math.cos(th), mr = g.brem * Math.sin(th);
+    const hl = 0.5 * (g.zb - g.za), mid = 0.5 * (g.za + g.zb);
+    const so = (g.routB - g.routA) / (g.zb - g.za), si = (g.rinB - g.rinA) / (g.zb - g.za);
+    for (let k = 0; k < 4; k++) {
+      const tf = 0.5 * (GLX[k] + 1), zq = mid + hl * GLX[k], w = hl * GLW[k];
+      const io = (mz + mr * so) * w, ii = -(mz + mr * si) * w;
+      if (io !== 0) out.push(g.routA + tf * (g.routB - g.routA), zq, io);
+      if (ii !== 0) out.push(g.rinA + tf * (g.rinB - g.rinA), zq, ii);
+    }
+    if (Math.abs(mr) > 1e-12) {
+      for (const [zf, r0, r1, sg] of [[g.za, g.rinA, g.routA, 1], [g.zb, g.rinB, g.routB, -1]]) {
+        if (r1 <= r0) continue;
+        const hd = 0.5 * (r1 - r0), md = 0.5 * (r0 + r1);
+        for (let k = 0; k < 4; k++) out.push(md + hd * GLX[k], zf, sg * mr * hd * GLW[k]);
+      }
+    }
+  }
+  return new Float64Array(out);
+}
+/* flux function ψ = r·A_θ in T·mm² at (r, z) mm */
+function psiAt(loops, r, z) {
+  if (r <= 0) return 0;
+  let s = 0;
+  for (let i = 0; i < loops.length; i += 3) {
+    const a = loops[i], dz = z - loops[i + 1];
+    const rho2 = (a + r) * (a + r) + dz * dz + 1e-4;
+    let m = 4 * a * r / rho2;
+    if (m > 1 - 1e-15) m = 1 - 1e-15;
+    let term;
+    if (m < 1e-5) {
+      term = (Math.PI / 32) * m * m * (1 + 0.5 * m + (45 / 128) * m * m);
+    } else {
+      let A = 1, B = Math.sqrt(1 - m), c = 0, p2 = 0.5;
+      for (let n = 0; n < 8; n++) {
+        const an = 0.5 * (A + B), cn = 0.5 * (A - B);
+        B = Math.sqrt(A * B); A = an; p2 *= 2; c += p2 * cn * cn;
+        if (cn < 1e-17) break;
+      }
+      term = (Math.PI / (2 * A)) * c;          /* (1 − m/2)·K − E, without cancellation */
+    }
+    s += loops[i + 2] * Math.sqrt(rho2) * term;
+  }
+  return s / (2 * Math.PI);
+}
+/* |B| in tesla from central differences of ψ */
+function bAt(loops, r, z) {
+  const re = Math.max(r, 0.3), h = 0.05;
+  const bz = (psiAt(loops, re + h, z) - psiAt(loops, re - h, z)) / (2 * h * re);
+  const br = -(psiAt(loops, re, z + h) - psiAt(loops, re, z - h)) / (2 * h * re);
+  return {br, bz, mag: Math.hypot(br, bz)};
+}
+function fluxGrid(loops, z0, z1, rMax, h) {
+  const nz = Math.max(2, Math.ceil((z1 - z0) / h) + 1), nr = Math.max(2, Math.ceil(rMax / h) + 1);
+  const psi = new Float32Array(nr * nz);
+  let ref = 0;
+  for (let i = 1; i < nr; i++) {
+    const r = i * h;
+    for (let j = 0; j < nz; j++) {
+      const v = psiAt(loops, r, z0 + j * h);
+      psi[i * nz + j] = v;
+      if (r <= 40 && Math.abs(v) > ref) ref = Math.abs(v);
+    }
+  }
+  return {psi, nr, nz, z0, h, ref};
+}
+/* marching squares → Float32Array of segments [z1, r1, z2, r2, …] for quadratically spaced ±ψ levels */
+function fluxSegments(F, N) {
+  const {psi, nr, nz, z0, h, ref} = F, seg = [];
+  if (!(ref > 0)) return new Float32Array(0);
+  const levels = [];
+  for (let k = 1; k <= N; k++) { const v = ref * (k / N) * (k / N) * 0.97; levels.push(v, -v); }
+  const px = [0, 0, 0, 0], py = [0, 0, 0, 0];
+  for (let i = 0; i < nr - 1; i++) {
+    for (let j = 0; j < nz - 1; j++) {
+      const a = psi[i * nz + j], b = psi[i * nz + j + 1], c = psi[(i + 1) * nz + j + 1], d = psi[(i + 1) * nz + j];
+      const lo = Math.min(a, b, c, d), hi = Math.max(a, b, c, d);
+      if (lo === hi) continue;
+      const zA = z0 + j * h, rA = i * h;
+      for (let q = 0; q < levels.length; q++) {
+        const L = levels[q];
+        if (L <= lo || L >= hi) continue;
+        let n = 0;
+        if ((a < L) !== (b < L)) { px[n] = zA + h * (L - a) / (b - a); py[n++] = rA; }
+        if ((b < L) !== (c < L)) { px[n] = zA + h; py[n++] = rA + h * (L - b) / (c - b); }
+        if ((d < L) !== (c < L)) { px[n] = zA + h * (L - d) / (c - d); py[n++] = rA + h; }
+        if ((a < L) !== (d < L)) { px[n] = zA; py[n++] = rA + h * (L - a) / (d - a); }
+        if (n === 2) seg.push(px[0], py[0], px[1], py[1]);
+        else if (n === 4) {
+          if (((a + b + c + d) / 4 < L) === (a < L)) seg.push(px[0], py[0], px[1], py[1], px[2], py[2], px[3], py[3]);
+          else seg.push(px[0], py[0], px[3], py[3], px[1], py[1], px[2], py[2]);
+        }
+      }
+    }
+  }
+  return new Float32Array(seg);
+}
+/* map copilot recommendation text to concrete parameter patches for design `p` */
+function fixesFor(text, p) {
+  const out = [], T = String(text);
+  const add = (label, patch, done) => out.push({label, patch, done: !!done});
+  if (/\bBN\b.*?Al2O3|wall_eps_r to 9\.8/i.test(T)) add('BN → Al₂O₃', {wall_eps_r: 9.8}, p.wall_eps_r >= 7);
+  if (/mag_tilt_m3_deg in \[|theta_M3 in \[/i.test(T)) add('θ_M3 = −30°', {mag_tilt_m3_deg: -30}, p.mag_tilt_m3_deg >= -42 && p.mag_tilt_m3_deg <= -25);
+  if (/m3_dr_in_a_mm ~ 5-6/.test(T)) {
+    add('Δr_3a 5.5 · Δr_3b 2.0 · t_wall ≥ 3.0', {m3_dr_in_a_mm: 5.5, m3_dr_in_b_mm: 2.0, wall_thickness_mm: Math.max(p.wall_thickness_mm, 3.0)},
+      p.m3_dr_in_a_mm - p.m3_dr_in_b_mm >= 1.5 && p.wall_thickness_mm >= 3.0);
+  } else if (/m3_dr_in_a_mm > m3_dr_in_b_mm/.test(T)) {
+    add('Bevel Δr_3a 5.5 / Δr_3b 2.0', {m3_dr_in_a_mm: 5.5, m3_dr_in_b_mm: 2.0}, p.m3_dr_in_a_mm - p.m3_dr_in_b_mm >= 1.5);
+  }
+  if (/V_a >= 400 V|V_a into 400-550|anode voltage \(400-550 V\)/.test(T)) {
+    if (p.v_anode_v < 400) add('V_a = 400 V', {v_anode_v: 400});
+    else if (p.v_anode_v > 550) add('V_a = 550 V', {v_anode_v: 550});
+    else add('V_a in 400–550 V', {}, true);
+  }
+  if (/lower V_a to bring/.test(T) && p.v_anode_v > 300) add('V_a − 50 V', {v_anode_v: Math.max(300, p.v_anode_v - 50)});
+  if (/reduce mass_flow_sccm/.test(T) && p.mass_flow_sccm > 2) add('ṁ − 10 %', {mass_flow_sccm: Math.max(2, p.mass_flow_sccm * 0.9)});
+  if (/relax exit-cusp magnetic mirror strength/.test(T) && p.b_rem_m3_t > 0.6) add('B_rem,3 − 10 %', {b_rem_m3_t: Math.max(0.6, p.b_rem_m3_t * 0.9)});
+  return out;
+}
+/*</pure>*/
+
+/* ═══════════════ helpers ═══════════════ */
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fx = (v, d = 2) => fin(v) ? v.toFixed(d).replace('-', '−') : '—';
+const sci = (v) => fin(v) ? v.toExponential(2).replace('-', '−').replace('e+', 'e') : '—';
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+function ticksFor(lo, hi, n) {
+  const st = niceStep(Math.max(hi - lo, 1e-9) / Math.max(1, n)), out = [];
+  for (let v = Math.ceil(lo / st - 1e-9) * st; v <= hi + st * 1e-9; v += st) out.push(Math.abs(v) < st * 1e-9 ? 0 : v);
+  return {st, out, dp: Math.max(0, -Math.floor(Math.log10(st) + 1e-9))};
+}
+
+/* colormaps → 256-entry ABGR lookup tables */
+function lutFromStops(hex) {
+  const lut = new Uint32Array(256), n = hex.length - 1;
+  const rgb = hex.map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255 * n, k = Math.min(n - 1, Math.floor(t)), f = t - k;
+    const r = rgb[k][0] + f * (rgb[k + 1][0] - rgb[k][0]), g = rgb[k][1] + f * (rgb[k + 1][1] - rgb[k][1]), b = rgb[k][2] + f * (rgb[k + 1][2] - rgb[k][2]);
+    lut[i] = (255 << 24) | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r);
+  }
+  return lut;
+}
+function lutTurbo() {
+  const lut = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const x = i / 255;
+    const r = 0.13572138 + x * (4.61539260 + x * (-42.66032258 + x * (132.13108234 + x * (-152.94239396 + x * 59.28637943))));
+    const g = 0.09140261 + x * (2.19418839 + x * (4.84296658 + x * (-14.18503333 + x * (4.27729857 + x * 2.82956604))));
+    const b = 0.10667330 + x * (12.64194608 + x * (-60.58204836 + x * (110.36276771 + x * (-89.90310912 + x * 27.34824973))));
+    lut[i] = (255 << 24) | (Math.round(255 * clamp(b, 0, 1)) << 16) | (Math.round(255 * clamp(g, 0, 1)) << 8) | Math.round(255 * clamp(r, 0, 1));
+  }
+  return lut;
+}
+const LUTS = {
+  inferno: lutFromStops(['#000004', '#1b0c41', '#4a0c6b', '#781c6d', '#a52c60', '#cf4446', '#ed6925', '#fb9b06', '#f7d13d', '#fcffa4']),
+  viridis: lutFromStops(['#440154', '#482878', '#3e4a89', '#31688e', '#26828e', '#1f9e89', '#35b779', '#6ece58', '#b5de2b', '#fde725']),
+  turbo: lutTurbo(),
+};
+
+/* ═══════════════ state ═══════════════ */
+const state = {
+  params: {...FALLBACK}, base: {...FALLBACK}, presetId: 'cv2_v3p_05', presets: new Map(),
+  mode: 'twin', view: 'dual', cmap: 'inferno', mirror: true, geom: true, probe: true, showB: {field: false, cad: true},
+  layout: null, loops: null,
+  pred: null, predErr: null, predicting: false, stale: false, coldDone: false, latency: null, rt: null, cold: true,
+  twin: null, picSrc: null,
+  pic: {running: false, jobId: null, es: null, step: 0, total: 0, status: 'idle', backend: ''},
+  health: null, online: null,
+  report: null, reportRun: null, diagBusy: false, diagErr: null,
+  lastFix: null, inspTab: 'op', rightTab: 'guard', deckTab: 'tele',
+  traces: {twin: {x: [], a: [], b: [], c: [], d: []}, pic: {x: [], a: [], b: [], c: [], d: []}}, edits: 0,
+};
+state.layout = resolveLayout(state.params);
+state.loops = buildLoops(state.layout);
+const fixRegistry = new Map();
+let fixSeq = 0;
+function pruneFixes(scope) { for (const [k, v] of fixRegistry) if (v.scope === scope) fixRegistry.delete(k); }
+
+/* ═══════════════ console log ═══════════════ */
+let logN = 0;
+function log(tag, msg, cls = '') {
+  const el = $('log'), d = new Date();
+  const ts = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}.${String(d.getMilliseconds()).padStart(3, '0')}`;
+  const row = document.createElement('div');
+  if (cls) row.className = cls;
+  row.innerHTML = `<time>${ts}</time><em>${esc(tag)}</em><span>${esc(msg)}</span>`;
+  const stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+  el.appendChild(row);
+  while (el.childElementCount > 600) el.removeChild(el.firstChild);
+  if (stick) el.scrollTop = el.scrollHeight;
+  $('logCnt').textContent = String(++logN);
+}
+
+/* ═══════════════ status ═══════════════ */
+function updateStatus() {
+  const pic = state.pic;
+  let txt = 'Ready', dot = 'ok';
+  if (state.online === false) { txt = 'Server unreachable'; dot = 'crit'; }
+  else if (pic.running) { txt = `PIC Running step ${pic.step}/${pic.total}`; dot = 'busy'; }
+  else if (state.predicting || state.stale) { txt = state.coldDone ? 'Predicting…' : 'Predicting… (loading v3 ensemble)'; dot = 'busy'; }
+  else if (state.diagBusy) { txt = 'Diagnosing…'; dot = 'busy'; }
+  else if (state.predErr) { txt = 'AI Twin unavailable'; dot = 'warn'; }
+  else if (pic.status === 'error') { txt = 'PIC error — see console'; dot = 'crit'; }
+  $('sbStatus').textContent = txt;
+  $('sbDot').className = 'dot ' + dot;
+  $('sbLat').textContent = fin(state.latency) ? `${state.cold ? 'cold' : 'warm'} ${state.latency.toFixed(0)} ms · rt ${state.rt.toFixed(0)} ms` : '—';
+  const src = state.mode === 'pic' ? state.picSrc : state.twin;
+  $('sbGrid').textContent = src ? `${src.nr} × ${src.nz} (r × z, ÷${src.stride})` : '—';
+  const h = state.health;
+  $('sbDev').textContent = state.mode === 'pic' && pic.backend ? pic.backend : (state.pred ? state.pred.device : h ? h.compute_device : '—');
+  $('sbEng').textContent = h ? `v${h.engine_version}` : '—';
+  $('sbEnd').textContent = API.replace(/^https?:\/\//, '');
+  $('picProg').style.width = pic.running && pic.total ? `${(100 * pic.step / pic.total).toFixed(1)}%` : '0';
+}
+function updateHw() {
+  const h = state.health, s = h && h.surrogate;
+  let txt = 'offline', dot = 'crit';
+  if (h) {
+    const dev = String((state.pred && state.pred.device) || (s && s.loaded ? s.device : h.compute_device) || 'cpu').toUpperCase();
+    const tags = [h.mps_available && 'MPS', h.cuda_available && 'CUDA'].filter(Boolean);
+    const devTxt = tags.length ? tags.join('/') : dev;
+    if (s && s.available) { const n = state.pred ? state.pred.n_members : s.n_members; txt = `${devTxt} · ${n}/5 v3`; dot = n >= 5 ? 'ok' : 'warn'; }
+    else { txt = `${devTxt} · v3 unavailable`; dot = 'warn'; }
+  }
+  $('hwTxt').textContent = txt;
+  $('hwDot').className = 'dot ' + dot;
+  if (h) $('hw').title = `Python ${h.python_version} · torch ${h.torch_available ? 'yes' : 'no'} · warp ${h.warp_available ? 'yes' : 'no'} · CUDA ${h.cuda_available ? 'yes' : 'no'} · MPS ${h.mps_available ? 'yes' : 'no'}` +
+    (s && s.load_error ? ` · ${s.load_error}` : '') + ` · active PIC jobs ${h.active_sim_jobs}`;
+}
+
+/* ═══════════════ inspector ═══════════════ */
+function rowHtml(p) {
+  return `<div class="row" data-key="${p.key}" title="${esc(p.desc)} · ${p.key} · ${p.min} to ${p.max} ${esc(p.unit)} · double-click the label to restore the preset value">
+    <label class="rl" for="n_${p.key}">${p.label}</label>
+    <input class="rs" id="s_${p.key}" type="range" min="${p.min}" max="${p.max}" step="${p.step}" tabindex="-1" aria-label="${p.key} slider" />
+    <input class="rn" id="n_${p.key}" type="number" min="${p.min}" max="${p.max}" step="${p.step}" aria-label="${p.key}" />
+    <span class="ru">${esc(p.unit)}</span></div>`;
+}
+function buildInspector() {
+  $('inspTabs').innerHTML = TABS.map((t) => `<button type="button" data-t="${t.id}" class="${t.id === state.inspTab ? 'on' : ''}">${esc(t.name)}</button>`).join('');
+  let html = '';
+  for (const tab of TABS) {
+    html += `<div data-pane="${tab.id}"${tab.id === state.inspTab ? '' : ' hidden'}>`;
+    const groups = [...new Set(PARAMS.filter((p) => p.tab === tab.id).map((p) => p.group))];
+    for (const g of groups) {
+      html += `<div class="grp"><div class="grp-h">${g}</div><div class="grp-b">${PARAMS.filter((p) => p.tab === tab.id && p.group === g).map(rowHtml).join('')}`;
+      html += '</div></div>';
+      if (tab.id === 'op') html += `<div class="grp"><div class="grp-h">Discharge chamber ceramic</div><div class="grp-b">
+        <div class="mat" data-key="wall_eps_r"><span class="rl">Wall</span><div class="seg" id="matSeg">
+          <button type="button" data-eps="9.8">Al<sub>2</sub>O<sub>3</sub> · ε<sub>r</sub> 9.8</button>
+          <button type="button" data-eps="4.5">BN · ε<sub>r</sub> 4.5</button></div></div></div></div>`;
+    }
+    html += `<div class="grp"><div class="grp-h">Derived${tab.id === 'op' ? '<em>from last prediction</em>' : ''}</div><div class="grp-b" id="der_${tab.id}"></div></div>`;
+    if (tab.id === 'op') html += '<div class="hint">Each edit re-runs the Stage 4A v3 ensemble after 150 ms. Modified parameters carry a blue marker.</div>';
+    html += '</div>';
+  }
+  $('inspBody').innerHTML = html;
+}
+function syncRow(key, from) {
+  const p = PBY[key], v = state.params[key];
+  if (!p) return;
+  const s = $('s_' + key), n = $('n_' + key), row = s.closest('.row');
+  if (v < +s.min) s.min = n.min = String(Math.floor(v));
+  if (v > +s.max) s.max = n.max = String(Math.ceil(v));
+  if (from !== 'slider') s.value = String(v);
+  s.style.setProperty('--p', `${(100 * (v - +s.min) / (+s.max - +s.min)).toFixed(2)}%`);
+  if (from !== 'num') n.value = v.toFixed(p.dp);
+  row.classList.toggle('mod', Math.abs(v - state.base[key]) > 1e-9);
+}
+function syncAllRows() {
+  for (const p of PARAMS) syncRow(p.key);
+  const al = state.params.wall_eps_r >= 7;
+  for (const b of $('matSeg').children) b.classList.toggle('on', (+b.dataset.eps >= 7) === al);
+}
+function modifiedKeys() { return Object.keys(state.params).filter((k) => Math.abs(state.params[k] - state.base[k]) > 1e-9); }
+function updateDesignTag() {
+  const mod = modifiedKeys();
+  $('designTag').innerHTML = `${esc(state.presetId)}${mod.length ? ` <b>· ${mod.length} modified</b>` : ''}`;
+  for (const b of $('inspTabs').children) {
+    const n = mod.filter((k) => (PBY[k] ? PBY[k].tab : 'op') === b.dataset.t).length;
+    const t = TABS.find((x) => x.id === b.dataset.t);
+    b.innerHTML = esc(t.name) + (n ? '<i title="modified parameters in this tab"></i>' : '');
+  }
+}
+function updateDerived() {
+  const p = state.params, L = state.layout, pr = state.pred && state.pred.predictions;
+  const ro = (k, v, u) => `<div class="ro"><span>${k}</span><span>${v}<u>${u}</u></span></div>`;
+  const ia = pr ? pr.anode_current_a : null;
+  $('der_op').innerHTML =
+    ro('Mass flow', fx(p.mass_flow_sccm * 0.0976274, 4), 'mg/s') +
+    ro('Anode current I<sub>a</sub>', fx(ia, 3), 'A') +
+    ro('Anode power V<sub>a</sub>·I<sub>a</sub>', fin(ia) ? fx(p.v_anode_v * ia, 1) : '—', 'W') +
+    ro('Thrust / power', pr && fin(ia) && ia > 0 ? fx(1000 * pr.thrust_mn / (p.v_anode_v * ia), 1) : '—', 'mN/kW') +
+    ro('Plume φ<sub>p85</sub>', pr ? fx(pr.phi_p85_v, 1) : '—', 'V');
+  $('der_bore').innerHTML =
+    ro('Channel length L', fx(L.zE, 2), 'mm') +
+    ro('Throat radius r<sub>min</sub>', fx(L.rMin, 2), 'mm') +
+    ro('Exit area π r<sub>exit</sub>²', fx(Math.PI * p.r_exit_mm * p.r_exit_mm, 1), 'mm²') +
+    ro('Exit / throat radius', fx(p.r_exit_mm / L.rMin, 3), '') +
+    ro('Solver domain z<sub>max</sub> × r<sub>max</sub>', `${fx(L.zMax, 1)} × ${L.R}`, 'mm') +
+    ro('Solver cell Δz × Δr', `${fx(L.dz, 3)} × ${fx(L.dr, 2)}`, 'mm');
+  const m3 = L.rings[2], aux = L.rings[3];
+  $('der_mag').innerHTML =
+    ro('M3 axial span', `${fx(m3.za, 2)} – ${fx(m3.zb, 2)}`, 'mm') +
+    ro('Magnet outer radius', fx(L.maxMag, 2), 'mm') +
+    ro('Housing radius', fx(L.housing, 2), 'mm') +
+    ro('Aux ring B<sub>rem</sub>', aux ? fx(aux.brem, 3) : 'none', aux ? 'T' : '') +
+    ro('θ<sub>M3</sub> in shielding band', p.mag_tilt_m3_deg >= -42 && p.mag_tilt_m3_deg <= -25 ? 'yes' : 'no', '');
+}
+let fluxTimer = 0;
+function onParamsChanged(predictDelay = 150) {
+  state.layout = resolveLayout(state.params);
+  state.loops = buildLoops(state.layout);
+  flux.fine = false;
+  clearTimeout(fluxTimer);
+  fluxTimer = setTimeout(() => { flux.fine = true; invalidate(); }, 170);
+  state.stale = true;
+  updateDerived();
+  updateDesignTag();
+  updateStatus();
+  invalidate();
+  schedulePredict(predictDelay);
+}
+function setParam(key, v, from) {
+  if (!fin(v)) return;
+  state.params[key] = v;
+  syncRow(key, from);
+  onParamsChanged();
+}
+function selectInspTab(id) {
+  state.inspTab = id;
+  for (const b of $('inspTabs').children) b.classList.toggle('on', b.dataset.t === id);
+  for (const pane of $('inspBody').children) pane.hidden = pane.dataset.pane !== id;
+}
+function loadDesign(params, presetId, base) {
+  state.params = {...FALLBACK, ...params};
+  if (presetId) state.presetId = presetId;
+  if (base) state.base = {...FALLBACK, ...base};
+  $('presetSel').value = state.presetId;
+  syncAllRows();
+}
+function wireInspector() {
+  $('inspTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) selectInspTab(b.dataset.t); });
+  const body = $('inspBody');
+  body.addEventListener('input', (e) => {
+    const el = e.target, row = el.closest('.row');
+    if (!row) return;
+    const p = PBY[row.dataset.key], v = parseFloat(el.value);
+    if (!fin(v)) return;
+    if (el.classList.contains('rs')) setParam(p.key, v, 'slider');
+    else if (v >= +el.min && v <= +el.max) setParam(p.key, v, 'num');
+  });
+  body.addEventListener('change', (e) => {
+    const el = e.target;
+    if (!el.classList.contains('rn')) return;
+    const p = PBY[el.closest('.row').dataset.key];
+    let v = parseFloat(el.value);
+    if (!fin(v)) v = state.params[p.key];
+    setParam(p.key, clamp(v, +el.min, +el.max));
+  });
+  body.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList.contains('rn')) e.target.blur(); });
+  body.addEventListener('dblclick', (e) => {
+    const lab = e.target.closest('.rl'), row = lab && lab.closest('.row');
+    if (row) setParam(row.dataset.key, state.base[row.dataset.key]);
+  });
+  body.addEventListener('click', (e) => {
+    const gh = e.target.closest('.grp-h');
+    if (gh) { gh.parentElement.classList.toggle('closed'); return; }
+    const mb = e.target.closest('#matSeg button');
+    if (mb) { state.params.wall_eps_r = +mb.dataset.eps; syncAllRows(); onParamsChanged(); }
+  });
+}
+
+/* ═══════════════ viewport ═══════════════ */
+const stage = {cv: null, ctx: null, w: 0, h: 0, dpr: 1, plot: null, T: null, view: {zoom: 1, cz: null, cr: null}, hover: null, pin: null, drag: null};
+const scene = {cv: document.createElement('canvas'), ctx: null};
+const raster = {cv: document.createElement('canvas'), ctx: null, key: ''};
+const flux = {key: '', fine: true, seg: null};
+let sceneDirty = true, rafId = 0, hatch = null;
+const FONT = '10px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+const C = {plot: '#0b0e12', solid: '#12161c', line: '#272d38', line2: '#3a4252', tx: '#d6dbe4', tx2: '#9aa3b2', tx3: '#687181',
+  cer: '#b9c0cc', pos: '#c0675f', neg: '#5f8fc7', anode: '#b9924a', flux: '#7f93b3', acc: '#5a94d6'};
+
+function invalidate(sceneToo = true) {
+  if (sceneToo) sceneDirty = true;
+  if (!rafId) rafId = requestAnimationFrame(frame);
+}
+function activeSrc() { return state.mode === 'pic' ? state.picSrc : state.twin; }
+function usePicDomain() {
+  if (state.mode !== 'pic' || state.view === 'cad') return false;
+  if (state.picSrc) return state.picSrc.solverModel === 'spt100';
+  return state.pic.solverModel === 'spt100';
+}
+function domain() {
+  if (usePicDomain()) {
+    const s = state.picSrc;
+    return s ? {z0: 0, z1: (s.nz - 1) * s.dz, rmax: (s.nr - 1) * s.dr} : {z0: 0, z1: 50, rmax: 60};
+  }
+  return {z0: -4, z1: state.layout.zMax, rmax: state.layout.R};
+}
+function resizeStage() {
+  const el = $('stage'), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(160, el.clientWidth), h = Math.max(120, el.clientHeight);
+  if (w === stage.w && h === stage.h && dpr === stage.dpr) return;
+  stage.w = w; stage.h = h; stage.dpr = dpr;
+  for (const cv of [stage.cv, scene.cv]) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  hatch = null; sceneDirty = true;
+}
+function computeTransform() {
+  const isCad = state.view === 'cad', D = domain();
+  const mirrored = state.view === 'dual' || state.mirror;
+  const cbw = isCad ? 10 : 66;
+  const Pl = {x: 46, y: 10, w: Math.max(60, stage.w - 46 - cbw), h: Math.max(60, stage.h - 10 - 24)};
+  const rLo = mirrored ? -D.rmax : 0, rHi = D.rmax;
+  const s0 = Math.min(Pl.w / (D.z1 - D.z0), Pl.h / (rHi - rLo)), V = stage.view, s = s0 * V.zoom;
+  const cz = V.cz ?? (D.z0 + D.z1) / 2, cr = V.cr ?? (rLo + rHi) / 2;
+  const T = {s, cz, cr, mirrored, D, rLo, rHi,
+    x: (z) => Pl.x + Pl.w / 2 + (z - cz) * s, y: (r) => Pl.y + Pl.h / 2 - (r - cr) * s,
+    z: (x) => cz + (x - Pl.x - Pl.w / 2) / s, r: (y) => cr - (y - Pl.y - Pl.h / 2) / s};
+  stage.plot = Pl; stage.T = T;
+  return T;
+}
+
+/* field raster: bilinear over the delivered grid, clipped per pixel against the exact bore profile r_wall(z) */
+function ensureRaster(src, T, Pl) {
+  let q = stage.dpr;
+  if (Pl.w * Pl.h * q * q > 1.7e6) q = Math.sqrt(1.7e6 / (Pl.w * Pl.h));
+  const W = Math.max(2, Math.round(Pl.w * q)), H = Math.max(2, Math.round(Pl.h * q));
+  const key = [src.id, state.view, state.cmap, W, H, T.s.toFixed(5), T.cz.toFixed(4), T.cr.toFixed(4), T.mirrored].join('|');
+  if (raster.key === key) return;
+  raster.key = key;
+  if (raster.cv.width !== W || raster.cv.height !== H) { raster.cv.width = W; raster.cv.height = H; }
+  raster.ctx = raster.ctx || raster.cv.getContext('2d');
+  const img = raster.ctx.createImageData(W, H), out = new Uint32Array(img.data.buffer);
+  const lut = LUTS[state.cmap], nr = src.nr, nz = src.nz;
+  const sx = Pl.w / W, sy = Pl.h / H, dual = state.view === 'dual', ppm = T.s * W / Pl.w;
+  const colJ = new Int32Array(W), colF = new Float32Array(W), colMax = new Float32Array(W);
+  for (let x = 0; x < W; x++) {
+    const z = T.cz + ((x + 0.5) * sx - Pl.w / 2) / T.s, g = z / src.dz;
+    if (g < 0 || g > nz - 1) { colJ[x] = -1; continue; }
+    const j = Math.min(nz - 2, Math.floor(g));
+    colJ[x] = j; colF[x] = g - j;
+    colMax[x] = src.wall && z <= src.zE ? wallR(src.wall, z) : 1e9;
+  }
+  for (let y = 0; y < H; y++) {
+    const rs = T.cr - ((y + 0.5) * sy - Pl.h / 2) / T.s;
+    if (rs < 0 && !T.mirrored) continue;
+    const ra = Math.abs(rs), g = ra / src.dr;
+    if (g > nr - 1) continue;
+    const i = Math.min(nr - 2, Math.floor(g)), fr = g - i;
+    const usePhi = dual ? rs >= 0 : state.view !== 'ne';
+    const a = usePhi ? src.phi : src.ne, lo = usePhi ? src.phiMin : src.neMin, hi = usePhi ? src.phiMax : src.neMax;
+    const inv = 255 / Math.max(1e-9, hi - lo), r0 = i * nz, r1 = r0 + nz;
+    let o = y * W;
+    for (let x = 0; x < W; x++, o++) {
+      const j = colJ[x];
+      if (j < 0) continue;
+      const cov = (colMax[x] - ra) * ppm + 0.5;
+      if (cov <= 0) continue;
+      const fz = colF[x];
+      const v = (1 - fr) * ((1 - fz) * a[r0 + j] + fz * a[r0 + j + 1]) + fr * ((1 - fz) * a[r1 + j] + fz * a[r1 + j + 1]);
+      const t = (v - lo) * inv, px = lut[t <= 0 ? 0 : t >= 255 ? 255 : t | 0];
+      out[o] = cov >= 1 ? px : (px & 0x00ffffff) | (Math.round(cov * 255) << 24);
+    }
+  }
+  raster.ctx.putImageData(img, 0, 0);
+}
+function sampleField(src, z, r) {
+  if (!src) return null;
+  const ra = Math.abs(r), gj = z / src.dz, gi = ra / src.dr;
+  if (gj < 0 || gj > src.nz - 1 || gi > src.nr - 1) return null;
+  if (src.wall && z <= src.zE && ra > wallR(src.wall, z)) return null;
+  const j = Math.min(src.nz - 2, Math.floor(gj)), i = Math.min(src.nr - 2, Math.floor(gi)), fz = gj - j, fr = gi - i;
+  const k = i * src.nz + j, n = src.nz;
+  const at = (a) => (1 - fr) * ((1 - fz) * a[k] + fz * a[k + 1]) + fr * ((1 - fz) * a[k + n] + fz * a[k + n + 1]);
+  return {phi: at(src.phi), ne: at(src.ne)};
+}
+
+function ensureFlux() {
+  const D = domain(), h = flux.fine ? 1.0 : 2.0;
+  const key = `${h}|${D.z0}|${D.z1.toFixed(3)}|` + Array.from(state.loops, (v) => v.toFixed(4)).join(',');
+  if (flux.key === key) return;
+  flux.key = key;
+  flux.seg = fluxSegments(fluxGrid(state.loops, D.z0, D.z1, D.rmax, h), 15);
+}
+function getHatch(c) {
+  if (hatch) return hatch;
+  const t = document.createElement('canvas');
+  t.width = t.height = 12;
+  const g = t.getContext('2d');
+  g.strokeStyle = 'rgba(185,192,204,.55)'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(-3, 9); g.lineTo(9, -3); g.moveTo(3, 15); g.lineTo(15, 3); g.stroke();
+  hatch = c.createPattern(t, 'repeat');
+  if (hatch.setTransform) hatch.setTransform(new DOMMatrix().scale(0.5));
+  return hatch;
+}
+function arrow(c, x, y, dx, dy, len) {
+  const n = Math.hypot(dx, dy) || 1, ux = dx / n, uy = dy / n;
+  const x1 = x - ux * len / 2, y1 = y - uy * len / 2, x2 = x + ux * len / 2, y2 = y + uy * len / 2, a = 4.5;
+  c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2 - ux * a, y2 - uy * a); c.stroke();
+  c.beginPath(); c.moveTo(x2, y2); c.lineTo(x2 - ux * a * 1.6 - uy * a * 0.62, y2 - uy * a * 1.6 + ux * a * 0.62);
+  c.lineTo(x2 - ux * a * 1.6 + uy * a * 0.62, y2 - uy * a * 1.6 - ux * a * 0.62); c.closePath(); c.fill();
+}
+function label(c, txt, x, y, align = 'left', color = C.tx2, back = true) {
+  c.font = FONT; c.textAlign = align; c.textBaseline = 'middle';
+  if (back) {
+    const w = c.measureText(txt).width, x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+    c.fillStyle = 'rgba(11,14,18,.82)'; c.fillRect(x0 - 3, y - 7, w + 6, 14);
+  }
+  c.fillStyle = color; c.fillText(txt, x, y);
+}
+
+function drawGeometry(c, L, T, cad) {
+  const X = T.x, Y = T.y, halves = T.mirrored ? [1, -1] : [1];
+  const path = (pts, sg) => { c.beginPath(); pts.forEach(([z, r], i) => (i ? c.lineTo(X(z), Y(sg * r)) : c.moveTo(X(z), Y(sg * r)))); c.closePath(); };
+  const outer = L.wall.map(([z, r]) => [z, r + L.t]).reverse();
+  c.lineJoin = 'miter'; c.lineWidth = 1;
+  for (const sg of halves) {
+    /* solid body */
+    if (!cad) { path([...L.wall, [L.zE, L.R], [0, L.R]], sg); c.fillStyle = C.solid; c.fill(); }
+    path([...outer.slice().reverse(), [L.zE, L.housing], [0, L.housing]], sg);
+    c.fillStyle = cad ? '#141922' : 'rgba(20,25,34,.6)'; c.fill();
+    c.strokeStyle = C.line2; c.stroke();
+    /* ceramic wall */
+    path([...L.wall, ...outer], sg);
+    c.fillStyle = L.al2o3 ? 'rgba(185,192,204,.16)' : 'rgba(150,176,214,.16)'; c.fill();
+    if (cad) { c.fillStyle = getHatch(c); c.fill(); }
+    c.strokeStyle = C.cer; c.stroke();
+    /* magnets */
+    for (const g of L.rings) {
+      const col = g.brem >= 0 ? C.pos : C.neg;
+      path([[g.za, g.rinA], [g.zb, g.rinB], [g.zb, g.routB], [g.za, g.routA]], sg);
+      c.globalAlpha = cad ? 0.42 : 0.3; c.fillStyle = col; c.fill(); c.globalAlpha = 1;
+      c.strokeStyle = col; if (g.aux) c.setLineDash([3, 2]); c.stroke(); c.setLineDash([]);
+      const th = g.tilt * Math.PI / 180, mz = g.brem * Math.cos(th), mr = g.brem * Math.sin(th);
+      const cx = X((g.za + g.zb) / 2), cy = Y(sg * (g.rinA + g.rinB + g.routA + g.routB) / 4);
+      const thick = ((g.routA - g.rinA) + (g.routB - g.rinB)) / 2;
+      const len = clamp(Math.min((g.zb - g.za) * T.s * 0.62, thick * T.s * 0.8), 7, 30);
+      c.strokeStyle = c.fillStyle = '#eef1f5'; c.lineWidth = 1.25;
+      arrow(c, cx, cy, mz, -sg * mr, len); c.lineWidth = 1;
+    }
+    /* anode */
+    c.fillStyle = C.anode; c.globalAlpha = 0.85;
+    const ya = Y(sg * L.wall[0][1]), y0 = Y(0);
+    c.fillRect(X(-1.5), Math.min(ya, y0), X(0) - X(-1.5), Math.abs(ya - y0)); c.globalAlpha = 1;
+    /* cathode reservoir boundary */
+    if (cad) {
+      c.setLineDash([2, 3]); c.strokeStyle = C.tx3;
+      c.strokeRect(X(L.cath.za), Math.min(Y(sg * L.cath.rin), Y(sg * L.cath.rout)), X(L.cath.zb) - X(L.cath.za), Math.abs(Y(L.cath.rout) - Y(L.cath.rin)));
+      c.setLineDash([]);
+    }
+  }
+  /* exit plane + cusp stations + axis */
+  const yT = Y(T.mirrored ? -L.R : 0), yB = Y(L.R);
+  c.strokeStyle = 'rgba(214,219,228,.5)'; c.setLineDash([5, 4]);
+  c.beginPath(); c.moveTo(Math.round(X(L.zE)) + 0.5, yB); c.lineTo(Math.round(X(L.zE)) + 0.5, yT); c.stroke();
+  if (cad) {
+    c.strokeStyle = 'rgba(154,163,178,.35)'; c.setLineDash([2, 3]);
+    for (const [z, r] of [L.wall[1], L.wall[2]]) { c.beginPath(); c.moveTo(X(z), Y(r)); c.lineTo(X(z), Y(T.mirrored ? -r : 0)); c.stroke(); }
+  }
+  c.strokeStyle = 'rgba(154,163,178,.55)'; c.setLineDash([10, 3, 2, 3]);
+  c.beginPath(); c.moveTo(X(T.D.z0), Math.round(Y(0)) + 0.5); c.lineTo(X(T.D.z1), Math.round(Y(0)) + 0.5); c.stroke();
+  c.setLineDash([]);
+  if (cad) drawCadAnnotations(c, L, T);
+  else label(c, `exit z ${L.zE.toFixed(1)}`, X(L.zE) + 5, stage.plot.y + stage.plot.h - 13, 'left', C.tx2);
+}
+function drawCadAnnotations(c, L, T) {
+  const X = T.x, Y = T.y, side = T.mirrored ? -1 : 1;
+  c.font = FONT; c.lineWidth = 1;
+  /* magnet tags */
+  for (const g of L.rings) {
+    if (g.aux) { label(c, 'AUX', X(g.za) - 5, Y((g.rinA + g.routA) / 2), 'right', C.tx, false); continue; }
+    const slope = (g.routB - g.routA) / (g.zb - g.za);
+    label(c, g.name, X(g.za) + 5, Y(Math.min(g.routA, g.routA + slope * 26 / T.s)) + 10, 'left', C.tx, false);
+  }
+  /* station radii */
+  L.wall.forEach(([z, r], k) => {
+    const x = Math.round(X(z)) + 0.5 + (k === 0 ? 6 : 0);
+    c.strokeStyle = c.fillStyle = C.tx2;
+    c.beginPath(); c.moveTo(x, Y(0)); c.lineTo(x, Y(r) + 5); c.stroke();
+    c.beginPath(); c.moveTo(x, Y(r)); c.lineTo(x - 3, Y(r) + 6); c.lineTo(x + 3, Y(r) + 6); c.closePath(); c.fill();
+    label(c, `r${'₀₁₂₃'[k]} ${r.toFixed(2)}`, x + 5, (Y(0) + Y(r)) / 2, 'left', C.tx);
+  });
+  /* stage lengths + total, outside the housing */
+  const y1 = Y(side * (L.housing + 3.5)), y2 = Y(side * (L.housing + 8)), zs = [0, L.zc1, L.zc2, L.zE];
+  const dim = (za, zb, y, txt) => {
+    const xa = Math.round(X(za)) + 0.5, xb = Math.round(X(zb)) + 0.5;
+    c.strokeStyle = c.fillStyle = C.tx2;
+    c.beginPath(); c.moveTo(xa, y); c.lineTo(xb, y); c.moveTo(xa, y - 4); c.lineTo(xa, y + 4); c.moveTo(xb, y - 4); c.lineTo(xb, y + 4); c.stroke();
+    if (xb - xa > 14) {
+      c.beginPath(); c.moveTo(xa, y); c.lineTo(xa + 6, y - 2.5); c.lineTo(xa + 6, y + 2.5); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(xb, y); c.lineTo(xb - 6, y - 2.5); c.lineTo(xb - 6, y + 2.5); c.closePath(); c.fill();
+    }
+    label(c, txt, (xa + xb) / 2, y, 'center', C.tx);
+  };
+  c.strokeStyle = 'rgba(154,163,178,.3)';
+  for (const z of zs) { const x = Math.round(X(z)) + 0.5; c.beginPath(); c.moveTo(x, Y(side * L.housing)); c.lineTo(x, y2); c.stroke(); }
+  dim(zs[0], zs[1], y1, `l₁ ${(zs[1] - zs[0]).toFixed(2)}`);
+  dim(zs[1], zs[2], y1, `l₂ ${(zs[2] - zs[1]).toFixed(2)}`);
+  dim(zs[2], zs[3], y1, `l₃ ${(zs[3] - zs[2]).toFixed(2)}`);
+  dim(zs[0], zs[3], y2, `L ${L.zE.toFixed(2)} mm`);
+  label(c, 'EXIT', X(L.zE) + 5, Y(L.R) + 9, 'left', C.tx2);
+  label(c, `ANODE ${L.va.toFixed(0)} V`, X(0) + 4, Y(L.R) + 9, 'left', C.anode);
+  label(c, 'cathode reservoir BC', X(L.cath.za) - 5, Y(L.cath.rout * 0.45), 'right', C.tx3);
+  /* magnet stack table */
+  const Pl = stage.plot, rows = L.rings.map((g) => [g.aux ? 'AUX' : g.name, `${g.brem >= 0 ? '+' : '−'}${Math.abs(g.brem).toFixed(3)} T`, `${g.tilt >= 0 ? '+' : '−'}${Math.abs(g.tilt).toFixed(1)}°`, g.brem >= 0 ? C.pos : C.neg]);
+  const bw = 186, bh = 44 + rows.length * 14 + 34, bx = Pl.x + Pl.w - bw - 8, by = Pl.y + 8;
+  c.fillStyle = 'rgba(22,26,34,.92)'; c.fillRect(bx, by, bw, bh);
+  c.strokeStyle = C.line2; c.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+  c.textBaseline = 'middle'; c.textAlign = 'left'; c.font = FONT;
+  c.fillStyle = C.tx3; c.fillText('MAGNET STACK · Sm₂Co₁₇', bx + 8, by + 12);
+  c.fillText('B_rem', bx + 62, by + 27); c.fillText('tilt', bx + 136, by + 27);
+  rows.forEach((r, i) => {
+    const y = by + 42 + i * 14;
+    c.fillStyle = r[3]; c.fillRect(bx + 8, y - 4, 8, 8);
+    c.fillStyle = C.tx; c.fillText(r[0], bx + 22, y); c.fillText(r[1], bx + 62, y); c.fillText(r[2], bx + 136, y);
+  });
+  const yb = by + 44 + rows.length * 14;
+  c.strokeStyle = C.line; c.beginPath(); c.moveTo(bx + 8, yb - 5.5); c.lineTo(bx + bw - 8, yb - 5.5); c.stroke();
+  c.fillStyle = C.tx2;
+  c.fillText(`${L.al2o3 ? 'Al₂O₃ εr 9.8' : 'BN εr 4.5'} · t_wall ${L.t.toFixed(2)} mm`, bx + 8, yb + 5);
+  c.fillText(state.showB.cad ? 'ψ contours: solver loop model' : 'B-lines off', bx + 8, yb + 19);
+  /* scale bar */
+  const bar = niceStep(60 / T.s), sx2 = Pl.x + Pl.w - 14, sx1 = sx2 - bar * T.s, sy = Pl.y + Pl.h - 14;
+  c.strokeStyle = c.fillStyle = C.tx; c.beginPath(); c.moveTo(sx1, sy - 4); c.lineTo(sx1, sy); c.lineTo(sx2, sy); c.lineTo(sx2, sy - 4); c.stroke();
+  label(c, `${bar} mm`, (sx1 + sx2) / 2, sy - 9, 'center', C.tx);
+}
+function drawPicGuides(c, T) {
+  const X = T.x, Y = T.y;
+  c.strokeStyle = 'rgba(214,219,228,.5)'; c.lineWidth = 1; c.setLineDash([5, 4]);
+  for (const sg of T.mirrored ? [1, -1] : [1]) {
+    for (const r of [35, 50]) { c.beginPath(); c.moveTo(X(0), Y(sg * r)); c.lineTo(X(25), Y(sg * r)); c.stroke(); }
+  }
+  c.beginPath(); c.moveTo(X(25), Y(T.D.rmax)); c.lineTo(X(25), Y(T.mirrored ? -T.D.rmax : 0)); c.stroke();
+  c.strokeStyle = 'rgba(154,163,178,.55)'; c.setLineDash([10, 3, 2, 3]);
+  c.beginPath(); c.moveTo(X(0), Y(0)); c.lineTo(X(T.D.z1), Y(0)); c.stroke();
+  c.setLineDash([]);
+  label(c, 'SPT-100 channel', X(0) - 6, Y(42.5) - 7, 'right', C.tx2);
+  label(c, 'r 35–50 mm · exit z 25', X(0) - 6, Y(42.5) + 7, 'right', C.tx3);
+}
+function drawRulers(c, Pl, T) {
+  c.fillStyle = '#161a22';
+  c.fillRect(0, 0, Pl.x, stage.h); c.fillRect(0, Pl.y + Pl.h, stage.w, stage.h - Pl.y - Pl.h);
+  c.fillRect(0, 0, stage.w, Pl.y); c.fillRect(Pl.x + Pl.w, 0, stage.w - Pl.x - Pl.w, stage.h);
+  c.strokeStyle = C.line2; c.lineWidth = 1; c.strokeRect(Pl.x - 0.5, Pl.y - 0.5, Pl.w + 1, Pl.h + 1);
+  const major = niceStep(62 / T.s), lead = Math.round(major / Math.pow(10, Math.floor(Math.log10(major) + 1e-9)));
+  const minor = major / (lead === 2 ? 4 : 5), dp = Math.max(0, -Math.floor(Math.log10(major) + 1e-9));
+  c.font = FONT; c.fillStyle = C.tx2; c.strokeStyle = C.tx3;
+  const yb = Pl.y + Pl.h, zl = T.z(Pl.x), zr = T.z(Pl.x + Pl.w);
+  c.textAlign = 'center'; c.textBaseline = 'top'; c.beginPath();
+  for (let k = Math.ceil(zl / minor - 1e-6); k * minor <= zr + 1e-6; k++) {
+    const v = k * minor, x = Math.round(T.x(v)) + 0.5, isMaj = Math.abs(v / major - Math.round(v / major)) < 1e-6;
+    c.moveTo(x, yb); c.lineTo(x, yb + (isMaj ? 6 : 3));
+    if (isMaj && x > Pl.x + 8 && x < Pl.x + Pl.w - 30) c.fillText((Math.abs(v) < 1e-9 ? 0 : v).toFixed(dp), x, yb + 8);
+  }
+  const rb = T.r(Pl.y + Pl.h), rt = T.r(Pl.y);
+  c.textAlign = 'right'; c.textBaseline = 'middle';
+  for (let k = Math.ceil(rb / minor - 1e-6); k * minor <= rt + 1e-6; k++) {
+    const v = k * minor, y = Math.round(T.y(v)) + 0.5, isMaj = Math.abs(v / major - Math.round(v / major)) < 1e-6;
+    c.moveTo(Pl.x, y); c.lineTo(Pl.x - (isMaj ? 6 : 3), y);
+    if (isMaj && y > Pl.y + 14 && y < yb - 4) c.fillText(Math.abs(v).toFixed(dp), Pl.x - 9, y);
+  }
+  c.stroke();
+  c.fillStyle = C.tx3; c.textAlign = 'right'; c.textBaseline = 'top'; c.fillText('z [mm]', Pl.x + Pl.w, yb + 8);
+  c.textAlign = 'right'; c.textBaseline = 'middle'; c.fillText('r [mm]', Pl.x - 9, Pl.y + 6);
+}
+function drawColorbar(c, x, y, h, lo, hi, title) {
+  const lut = LUTS[state.cmap], w = 10;
+  c.font = FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = C.tx2;
+  c.fillText(title, x, y + 5);
+  const y0 = y + 16, hh = Math.max(20, h - 16);
+  for (let i = 0; i < hh; i++) {
+    const px = lut[Math.round(255 * (1 - i / (hh - 1)))];
+    c.fillStyle = `rgb(${px & 255},${(px >> 8) & 255},${(px >> 16) & 255})`;
+    c.fillRect(x, y0 + i, w, 1.5);
+  }
+  c.strokeStyle = C.line2; c.lineWidth = 1; c.strokeRect(x - 0.5, y0 - 0.5, w + 1, hh + 1);
+  if (!(hi > lo)) return;
+  const tk = ticksFor(lo, hi, Math.max(2, Math.floor(hh / 34)));
+  c.strokeStyle = C.tx3; c.fillStyle = C.tx; c.beginPath();
+  for (const v of tk.out) {
+    const yy = Math.round(y0 + hh * (1 - (v - lo) / (hi - lo))) + 0.5;
+    if (yy < y0 + 12 || yy > y0 + hh - 12) continue;
+    c.moveTo(x + w, yy); c.lineTo(x + w + 4, yy); c.fillText(v.toFixed(tk.dp), x + w + 7, yy);
+  }
+  c.stroke();
+  c.fillStyle = C.tx3; c.fillText(hi.toFixed(tk.dp + 1), x + w + 7, y0 + 1); c.fillText(lo.toFixed(tk.dp + 1), x + w + 7, y0 + hh - 1);
+}
+function drawScene() {
+  scene.ctx = scene.ctx || scene.cv.getContext('2d');
+  const c = scene.ctx, dpr = stage.dpr;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const T = computeTransform(), Pl = stage.plot, isCad = state.view === 'cad', pic = usePicDomain(), src = isCad ? null : activeSrc();
+  c.fillStyle = C.plot; c.fillRect(0, 0, stage.w, stage.h);
+  c.save(); c.beginPath(); c.rect(Pl.x, Pl.y, Pl.w, Pl.h); c.clip();
+  if (src) { ensureRaster(src, T, Pl); c.imageSmoothingEnabled = true; c.drawImage(raster.cv, Pl.x, Pl.y, Pl.w, Pl.h); }
+  const showB = !pic && (isCad ? state.showB.cad : state.showB.field);
+  if (showB) {
+    ensureFlux();
+    const s = flux.seg;
+    c.strokeStyle = isCad ? 'rgba(127,147,179,.62)' : 'rgba(235,240,248,.34)'; c.lineWidth = 1; c.beginPath();
+    for (const sg of T.mirrored ? [1, -1] : [1]) for (let i = 0; i < s.length; i += 4) { c.moveTo(T.x(s[i]), T.y(sg * s[i + 1])); c.lineTo(T.x(s[i + 2]), T.y(sg * s[i + 3])); }
+    c.stroke();
+  }
+  if (pic) { if (state.geom) drawPicGuides(c, T); }
+  else if (isCad || state.geom) drawGeometry(c, state.layout, T, isCad);
+  /* empty / error states */
+  if (!isCad && !src) {
+    const msg = state.mode === 'pic' ? 'No PIC frames yet — press Run PIC to stream live fields'
+      : state.predErr ? `AI Twin unavailable — ${state.predErr}` : 'Waiting for the Stage 4A v3 field prediction…';
+    label(c, msg.length > 110 ? msg.slice(0, 108) + '…' : msg, Pl.x + Pl.w / 2, Pl.y + Pl.h / 2, 'center', state.predErr && state.mode !== 'pic' ? '#d6a243' : C.tx2);
+  }
+  /* HUD */
+  if (!isCad) {
+    const p = state.pic;
+    const isSpt = (src ? src.solverModel : p.solverModel) === 'spt100';
+    const picLabel = isSpt
+      ? 'SPT-100 reference'
+      : `27D CFT/HEMPT (${state.params.wall_eps_r >= 7 ? 'Al₂O₃' : 'BN'} · ${Math.round(state.params.v_anode_v)} V)`;
+    const tag = state.mode === 'pic'
+      ? `LIVE PIC · ${picLabel}${src ? ` · step ${p.step}/${p.total} · t ${fx(src.t_us, 4)} µs` : ''}`
+      : `AI TWIN v3 · ${state.pred ? state.pred.n_members : 5}-member ensemble mean${state.stale ? ' · updating…' : ''}`;
+    label(c, tag, Pl.x + Pl.w - 8, Pl.y + 13, 'right', state.stale && state.mode !== 'pic' ? '#d6a243' : C.tx2);
+    if (state.view === 'dual') {
+      label(c, 'φ [V]', Pl.x + 8, Pl.y + 13, 'left', C.tx);
+      label(c, 'log₁₀ nₑ [m⁻³]', Pl.x + 8, Pl.y + Pl.h - 13, 'left', C.tx);
+    } else label(c, state.view === 'phi' ? 'φ [V]' : 'log₁₀ nₑ [m⁻³]', Pl.x + 8, Pl.y + 13, 'left', C.tx);
+  }
+  c.restore();
+  drawRulers(c, Pl, T);
+  if (!isCad) {
+    const cx = Pl.x + Pl.w + 12, lo = (k) => (src ? src[k] : 0), hasSrc = !!src;
+    if (state.view === 'dual') {
+      const hh = Pl.h / 2 - 8;
+      drawColorbar(c, cx, Pl.y, hh, hasSrc ? lo('phiMin') : 0, hasSrc ? lo('phiMax') : 0, 'φ V');
+      drawColorbar(c, cx, Pl.y + Pl.h / 2 + 8, hh, hasSrc ? lo('neMin') : 0, hasSrc ? lo('neMax') : 0, 'lg nₑ');
+    } else if (state.view === 'phi') drawColorbar(c, cx, Pl.y, Pl.h, lo('phiMin'), hasSrc ? lo('phiMax') : 0, 'φ V');
+    else drawColorbar(c, cx, Pl.y, Pl.h, lo('neMin'), hasSrc ? lo('neMax') : 0, 'lg nₑ');
+  }
+  $('pscale').textContent = `1:1 aspect · ${T.s.toFixed(2)} px/mm · ×${stage.view.zoom.toFixed(2)}`;
+}
+function probeAt(z, r) {
+  const pic = usePicDomain(), src = state.view === 'cad' ? (state.mode === 'pic' ? null : state.twin) : activeSrc();
+  const f = sampleField(src, z, r);
+  const b = pic ? null : bAt(state.loops, Math.abs(r), z);
+  return {z, r: Math.abs(r), phi: f ? f.phi : null, ne: f ? f.ne : null, b: b ? b.mag * 1000 : null};
+}
+function showProbe(v) {
+  $('pz').textContent = v ? fx(v.z, 2) : '—';
+  $('pr').textContent = v ? fx(v.r, 2) : '—';
+  $('pphi').textContent = v ? fx(v.phi, 1) : '—';
+  $('pne').textContent = v ? fx(v.ne, 3) : '—';
+  $('pb').textContent = v ? fx(v.b, v.b >= 100 ? 0 : 1) : '—';
+}
+function frame() {
+  rafId = 0;
+  resizeStage();
+  if (sceneDirty) { drawScene(); sceneDirty = false; }
+  const c = stage.ctx, dpr = stage.dpr, Pl = stage.plot, T = stage.T;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.drawImage(scene.cv, 0, 0);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.save(); c.beginPath(); c.rect(Pl.x, Pl.y, Pl.w, Pl.h); c.clip();
+  const hv = stage.hover;
+  if (hv && state.probe && !stage.drag) {
+    const x = Math.round(hv.x) + 0.5, y = Math.round(hv.y) + 0.5;
+    c.strokeStyle = 'rgba(238,241,245,.6)'; c.lineWidth = 1; c.setLineDash([4, 3]);
+    c.beginPath(); c.moveTo(Pl.x, y); c.lineTo(Pl.x + Pl.w, y); c.moveTo(x, Pl.y); c.lineTo(x, Pl.y + Pl.h); c.stroke(); c.setLineDash([]);
+  }
+  const pin = stage.pin;
+  if (pin) {
+    const x = Math.round(T.x(pin.z)) + 0.5, y = Math.round(T.y(pin.r)) + 0.5, v = probeAt(pin.z, pin.r);
+    c.strokeStyle = '#eef1f5'; c.lineWidth = 1.25;
+    c.beginPath(); c.moveTo(x - 6, y); c.lineTo(x + 6, y); c.moveTo(x, y - 6); c.lineTo(x, y + 6); c.stroke();
+    c.strokeRect(x - 2.5, y - 2.5, 5, 5);
+    const parts = [`z ${v.z.toFixed(1)}`, `r ${v.r.toFixed(1)}`];
+    if (fin(v.phi)) parts.push(`φ ${v.phi.toFixed(1)} V`, `lg nₑ ${v.ne.toFixed(2)}`);
+    if (fin(v.b)) parts.push(`${v.b.toFixed(1)} mT`);
+    const right = x + 12 + parts.join(' · ').length * 6.1 > Pl.x + Pl.w;
+    label(c, parts.join(' · '), x + (right ? -10 : 10), y - 12 < Pl.y + 8 ? y + 14 : y - 12, right ? 'right' : 'left', C.tx);
+  }
+  c.restore();
+  if (hv) showProbe(probeAt(hv.z, hv.r)); else if (pin) showProbe(probeAt(pin.z, pin.r)); else showProbe(null);
+}
+function wireStage() {
+  const cv = stage.cv = $('cv');
+  stage.ctx = cv.getContext('2d');
+  const inPlot = (x, y) => { const Pl = stage.plot; return Pl && x >= Pl.x && x <= Pl.x + Pl.w && y >= Pl.y && y <= Pl.y + Pl.h; };
+  const pos = (e) => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  cv.addEventListener('pointermove', (e) => {
+    const [x, y] = pos(e), T = stage.T;
+    if (!T) return;
+    if (stage.drag) {
+      const d = stage.drag;
+      if (Math.abs(x - d.x0) + Math.abs(y - d.y0) > 3) d.moved = true;
+      if (d.moved) {
+        stage.view.cz = d.cz - (x - d.x0) / T.s; stage.view.cr = d.cr + (y - d.y0) / T.s;
+        cv.classList.add('pan'); invalidate();
+      }
+      return;
+    }
+    stage.hover = inPlot(x, y) ? {x, y, z: T.z(x), r: T.r(y)} : null;
+    invalidate(false);
+  });
+  cv.addEventListener('pointerleave', () => { stage.hover = null; invalidate(false); });
+  cv.addEventListener('pointerdown', (e) => {
+    const [x, y] = pos(e);
+    if (e.button !== 0 || !inPlot(x, y)) return;
+    cv.setPointerCapture(e.pointerId);
+    stage.drag = {x0: x, y0: y, cz: stage.T.cz, cr: stage.T.cr, moved: false};
+  });
+  cv.addEventListener('pointerup', (e) => {
+    const d = stage.drag;
+    if (!d) return;
+    stage.drag = null; cv.classList.remove('pan');
+    if (!d.moved) {
+      const [x, y] = pos(e), z = stage.T.z(x), r = stage.T.r(y), p = stage.pin;
+      stage.pin = p && Math.hypot(stage.T.x(p.z) - x, stage.T.y(p.r) - y) < 9 ? null : {z, r};
+    }
+    invalidate(false);
+  });
+  cv.addEventListener('wheel', (e) => {
+    const [x, y] = pos(e), T = stage.T;
+    if (!T || !inPlot(x, y)) return;
+    e.preventDefault();
+    const V = stage.view, z = T.z(x), r = T.r(y), nz = clamp(V.zoom * Math.exp(-e.deltaY * 0.0016), 1, 40), k = V.zoom / nz;
+    if (nz === 1) { V.zoom = 1; V.cz = V.cr = null; }
+    else { V.cz = z + (T.cz - z) * k; V.cr = r + (T.cr - r) * k; V.zoom = nz; }
+    invalidate();
+  }, {passive: false});
+  cv.addEventListener('dblclick', fitView);
+  new ResizeObserver(() => { invalidate(); renderScopes(); }).observe($('stage'));
+}
+function fitView() { stage.view = {zoom: 1, cz: null, cr: null}; invalidate(); }
+
+/* ═══════════════ predict (debounced, abortable) ═══════════════ */
+let predictTimer = 0, predictCtl = null, predictSeq = 0;
+function schedulePredict(delay = 150) {
+  clearTimeout(predictTimer);
+  predictTimer = setTimeout(runPredict, delay);
+}
+/* grow plasma values into masked solid nodes so interpolation right at the wall never blends with zeros */
+function dilate(a, mask, nr, nz, passes) {
+  let filled = Uint8Array.from(mask);
+  for (let p = 0; p < passes; p++) {
+    const next = Uint8Array.from(filled);
+    for (let i = 0; i < nr; i++) for (let j = 0; j < nz; j++) {
+      const k = i * nz + j;
+      if (filled[k]) continue;
+      let sum = 0, n = 0;
+      if (i > 0 && filled[k - nz]) { sum += a[k - nz]; n++; }
+      if (i < nr - 1 && filled[k + nz]) { sum += a[k + nz]; n++; }
+      if (j > 0 && filled[k - 1]) { sum += a[k - 1]; n++; }
+      if (j < nz - 1 && filled[k + 1]) { sum += a[k + 1]; n++; }
+      if (n) { a[k] = sum / n; next[k] = 1; }
+    }
+    filled = next;
+  }
+}
+function fieldSrc(kind, f, phiKey, extra) {
+  const nr = f.nr, nz = f.nz, n = nr * nz;
+  const phi = new Float32Array(n), ne = new Float32Array(n), mask = f.plasma_mask ? new Uint8Array(n) : null;
+  for (let i = 0; i < nr; i++) {
+    const a = f[phiKey][i], b = f.log10_ne[i], m = mask ? f.plasma_mask[i] : null;
+    for (let j = 0; j < nz; j++) { phi[i * nz + j] = a[j]; ne[i * nz + j] = b[j]; if (mask) mask[i * nz + j] = m[j] ? 1 : 0; }
+  }
+  if (mask) { dilate(phi, mask, nr, nz, 3); dilate(ne, mask, nr, nz, 3); }
+  return {kind, id: `${kind}${++fieldSrc.n}`, nr, nz, stride: f.stride || 1, phi, ne, ...extra};
+}
+fieldSrc.n = 0;
+async function runPredict() {
+  if (predictCtl) predictCtl.abort();
+  const ctl = predictCtl = new AbortController(), seq = ++predictSeq, t0 = performance.now();
+  state.predicting = true; updateStatus();
+  try {
+    const res = await fetch(API + '/api/predict', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({params: state.params, return_fields: true, field_stride: 3}), signal: ctl.signal});
+    const data = await res.json();
+    if (seq !== predictSeq) return;
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    state.online = true;
+    state.cold = !state.coldDone;
+    state.pred = data; state.predErr = null; state.stale = false; state.coldDone = true;
+    state.latency = data.latency_ms; state.rt = performance.now() - t0;
+    const f = data.fields;
+    if (f && f.nr > 1 && f.nz > 1) {
+      const L = resolveLayout(data.params);
+      state.twin = fieldSrc('twin', f, 'phi_v', {dz: f.stride * L.dz, dr: f.stride * L.dr, wall: L.wall, zE: L.zE,
+        phiMin: f.phi_min_v, phiMax: f.phi_max_v, neMin: f.log10_ne_min, neMax: f.log10_ne_max});
+    }
+    const p = data.predictions, tr = state.traces.twin;
+    tr.x.push(++state.edits); tr.a.push(p.thrust_mn); tr.b.push(p.anode_current_a); tr.c.push(p.phi_p85_v); tr.d.push(p.p_stable);
+    for (const k of Object.keys(tr)) if (tr[k].length > 240) tr[k].shift();
+    log('predict', `${data.model} · ${data.device} · ${data.n_members} members · ${data.latency_ms.toFixed(0)} ms · T ${p.thrust_mn.toFixed(2)} mN · Isp ${p.anode_isp_s.toFixed(0)} s · η ${p.anode_efficiency_pct.toFixed(1)} % · P(stable) ${p.p_stable ?? 'n/a'} · ${data.diagnostics.verdict}`,
+      data.diagnostics.verdict === 'READY_FOR_PIC' ? 'g' : 'w');
+  } catch (err) {
+    if (err.name === 'AbortError' || seq !== predictSeq) return;
+    state.predErr = err.message || String(err); state.stale = false;
+    if (err instanceof TypeError) state.online = false;
+    log('predict', state.predErr, 'e');
+  } finally {
+    if (seq === predictSeq) {
+      state.predicting = false;
+      renderKpis(); renderGuard(); renderScopes(); updateDerived(); updateHw(); updateStatus(); invalidate();
+    }
+  }
+}
+
+/* ═══════════════ KPI strip + scopes ═══════════════ */
+function renderKpis() {
+  const d = state.pred, set = (id, v, sub) => { const el = $(id); el.querySelector('.kv span').textContent = v; const s = el.querySelector('.ks'); if (s) s.textContent = sub || ' '; el.classList.toggle('stale', !!state.predErr); };
+  if (!d) { for (const id of ['kT', 'kIsp', 'kEta', 'kTh', 'kLife', 'kPs']) set(id, '—', state.predErr ? 'twin unavailable' : ''); return; }
+  const p = d.predictions, u = d.uncertainty, pre = state.presets.get(state.presetId);
+  const ref = pre && !modifiedKeys().length ? pre.verified_pic : null;
+  const pm = (s, dp) => `±${fx(s, dp)}`, pic = (v, dp) => ref && fin(v) ? ` · PIC ${fx(v, dp)}` : '';
+  set('kT', fx(p.thrust_mn, 2), pm(u.thrust_std_mn, 2) + pic(ref && ref.thrust_mn, 2));
+  set('kIsp', fx(p.anode_isp_s, 0), pm(u.anode_isp_std_s, 0) + pic(ref && ref.anode_isp_s, 0));
+  set('kEta', fx(p.anode_efficiency_pct, 1), pm(u.eta_std_pct, 1) + pic(ref && ref.anode_efficiency_pct, 1));
+  set('kTh', fx(p.theta_90_deg, 1), pm(u.theta_90_std_deg, 1) + pic(ref && ref.theta_90_deg, 1));
+  const capped = p.wall_lifetime_uncapped_khr > 100;
+  set('kLife', capped ? '≥100' : fx(p.wall_lifetime_cap100_khr, p.wall_lifetime_cap100_khr < 10 ? 2 : 1),
+    ref && fin(ref.wall_lifetime_khr) ? `PIC ${fx(ref.wall_lifetime_khr, 1)} khr` : `${fx(p.wall_erosion_mm_khr, 4)} mm/khr`);
+  const ps = p.p_stable;
+  set('kPs', fin(ps) ? fx(ps, 3) : 'n/a');
+  const fill = $('psFill');
+  fill.style.width = fin(ps) ? `${(100 * clamp(ps, 0, 1)).toFixed(1)}%` : '0';
+  fill.style.background = !fin(ps) ? 'var(--tx3)' : ps >= 0.7 ? 'var(--ok)' : ps >= 0.55 ? 'var(--warn)' : 'var(--crit)';
+  $('kPs').querySelector('.kv').className = 'kv ' + (!fin(ps) ? '' : ps >= 0.7 ? 't-ok' : ps >= 0.55 ? 't-warn' : 't-crit');
+}
+function renderScope(i, xs, ys, dp, xLabel) {
+  const svg = $('sc' + i), bb = svg.getBoundingClientRect(), w = Math.round(bb.width), h = Math.round(bb.height);
+  if (w < 20 || h < 20) return;
+  const vals = ys.filter(fin), last = vals.length ? vals[vals.length - 1] : null;
+  $('scV' + i).textContent = fin(last) ? fx(last, dp) : '—';
+  const pl = 6, pr = 6, pt = 5, pb = 13, pw = w - pl - pr, ph = h - pt - pb;
+  let g = '';
+  for (let k = 0; k <= 2; k++) { const y = (pt + ph * k / 2).toFixed(1); g += `<line x1="${pl}" x2="${w - pr}" y1="${y}" y2="${y}" stroke="#272d38" stroke-width="1"${k === 1 ? ' stroke-dasharray="2 3"' : ''}/>`; }
+  const txt = (x, y, s, anchor = 'start', fill = '#687181') => `<text x="${x}" y="${y}" fill="${fill}" font-size="9.5" font-family="ui-monospace,Menlo,monospace" text-anchor="${anchor}" paint-order="stroke" stroke="#101318" stroke-width="3">${s}</text>`;
+  if (vals.length < 1) g += txt(w / 2, pt + ph / 2 + 3, 'no samples', 'middle');
+  else {
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (hi - lo < 1e-9 * Math.max(1, Math.abs(hi))) { const d = Math.max(Math.abs(hi) * 0.05, 1e-3); lo -= d; hi += d; }
+    else { const d = (hi - lo) * 0.08; lo -= d; hi += d; }
+    const n = ys.length, X = (k) => pl + (n > 1 ? pw * k / (n - 1) : pw / 2), Y = (v) => pt + ph * (1 - (v - lo) / (hi - lo));
+    let d = '', pen = false;
+    ys.forEach((v, k) => { if (!fin(v)) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(k).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; });
+    g += `<path d="${d}" fill="none" stroke="#7fa9dc" stroke-width="1.25" stroke-linejoin="round"/>`;
+    if (fin(ys[n - 1])) g += `<rect x="${(X(n - 1) - 2).toFixed(1)}" y="${(Y(ys[n - 1]) - 2).toFixed(1)}" width="4" height="4" fill="#d6dbe4"/>`;
+    g += txt(pl + 1, pt + 9, fx(hi, dp)) + txt(pl + 1, pt + ph - 3, fx(lo, dp));
+    g += txt(pl, h - 3, `${xLabel} ${xs[0]}`) + txt(w - pr, h - 3, String(xs[n - 1]), 'end');
+  }
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.innerHTML = g;
+}
+function renderScopes() {
+  if (state.deckTab !== 'tele' || $('center').classList.contains('deck-min')) return;
+  const pic = state.mode === 'pic', tr = pic ? state.traces.pic : state.traces.twin, xl = pic ? 'step' : 'edit';
+  $('scN3').innerHTML = pic ? 'N<sub>p</sub> macroparticles' : 'P(stable)';
+  renderScope(0, tr.x, tr.a, pic ? 4 : 2, xl);
+  renderScope(1, tr.x, tr.b, pic ? 4 : 3, xl);
+  renderScope(2, tr.x, tr.c, 1, xl);
+  renderScope(3, tr.x, tr.d, pic ? 0 : 3, xl);
+  $('deckSrc').textContent = pic
+    ? 'KPIs: AI Twin v3 for the designer · scopes: live PIC telemetry per SSE frame'
+    : `KPIs: AI Twin v3 mean ± σ over ${state.pred ? state.pred.n_members : 5} members · scopes: prediction per design edit`;
+}
+
+/* ═══════════════ right dock: shared pieces ═══════════════ */
+function gaugeHtml(title, valueTxt, frac, tone, ticks) {
+  return `<div class="ga"><div class="ga-h"><span>${title}</span><b>${valueTxt}</b></div><div class="ga-t">
+    <i class="${tone}" style="width:${fin(frac) ? (100 * clamp(frac, 0, 1)).toFixed(1) : 0}%"></i>
+    ${ticks.map((t) => `<s style="left:${(100 * t[0]).toFixed(1)}%"><span>${t[1]}</span></s>`).join('')}</div></div>`;
+}
+const lifeFrac = (v) => (Math.log10(clamp(v, 0.1, 1000)) + 1) / 4;
+function flagsHtml(list) {
+  if (!list || !list.length) return '<div class="none">None raised.</div>';
+  return list.map((f) => `<div class="flag ${esc(f.severity)}"><h4>${esc(f.title)}<span>${esc(f.severity)}</span></h4><code>${esc(f.code)}${f.analyzer ? ' · ' + esc(f.analyzer) : ''}</code><p>${esc(f.detail)}</p></div>`).join('');
+}
+function actionsHtml(list, baseParams, baseInfo) {
+  if (!list || !list.length) return '<div class="none">No corrective changes recommended.</div>';
+  return list.map((txt) => {
+    const fixes = fixesFor(txt, baseParams);
+    const btns = fixes.map((f) => {
+      if (f.done) return `<small>✓ ${esc(f.label)} already holds</small>`;
+      const id = ++fixSeq;
+      fixRegistry.set(id, {...f, base: baseInfo, scope: baseInfo ? 'run' : 'guard'});
+      return `<button type="button" class="btn sm fix" data-fix="${id}" title="Update the designer and re-predict">Apply Fix · ${esc(f.label)}</button>`;
+    }).join('');
+    return `<div class="act"><p>${esc(txt)}</p>${btns ? `<div class="fx">${btns}</div>` : ''}</div>`;
+  }).join('');
+}
+function describeChanges(ch) {
+  return ch.map((c) => {
+    if (c.key === 'wall_eps_r') return `${c.from >= 7 ? 'Al₂O₃' : 'BN'} → ${c.to >= 7 ? 'Al₂O₃' : 'BN'}`;
+    const p = PBY[c.key], dp = p ? p.dp : 2;
+    return `${PLAIN[c.key] || c.key} ${fx(c.from, dp)} → ${fx(c.to, dp)}`;
+  }).join(' · ');
+}
+function applyFix(fix) {
+  const prev = {params: {...state.params}, base: {...state.base}, presetId: state.presetId};
+  if (fix.base && fix.base.params) loadDesign(fix.base.params, fix.base.presetId, fix.base.presetBase);
+  for (const [k, v] of Object.entries(fix.patch)) state.params[k] = PBY[k] ? clamp(v, PBY[k].min, PBY[k].max) : v;
+  const ref = fix.base && fix.base.params ? fix.base.params : prev.params;
+  const changes = Object.keys(fix.patch).filter((k) => Math.abs(state.params[k] - ref[k]) > 1e-9)
+    .map((k) => ({key: k, from: ref[k], to: state.params[k]}));
+  state.lastFix = {label: fix.label, changes, prev, loaded: fix.base && fix.base.short};
+  syncAllRows();
+  const first = Object.keys(fix.patch)[0];
+  selectInspTab(PBY[first] ? PBY[first].tab : 'op');
+  for (const k of Object.keys(fix.patch)) {
+    const row = $('inspBody').querySelector(`[data-key="${k}"]`);
+    if (row) { row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); }
+  }
+  log('fix', `${fix.label}${state.lastFix.loaded ? ` on ${state.lastFix.loaded}` : ''}: ${describeChanges(changes) || 'no parameter change'}`, 'g');
+  setMode('twin'); selectRightTab('guard');
+  onParamsChanged(0); renderGuard();
+}
+function undoFix() {
+  const f = state.lastFix;
+  if (!f) return;
+  state.lastFix = null;
+  state.base = f.prev.base; loadDesign(f.prev.params, f.prev.presetId);
+  log('fix', `undo ${f.label}`);
+  onParamsChanged(0); renderGuard();
+}
+
+/* ═══════════════ right dock: Pre-PIC guard ═══════════════ */
+function renderGuard() {
+  const el = $('paneGuard'), d = state.pred;
+  pruneFixes('guard');
+  let html = '';
+  if (state.lastFix) html += `<div class="undo"><span>Applied ${esc(state.lastFix.label)}${state.lastFix.loaded ? ` on ${esc(state.lastFix.loaded)}` : ''}<br>${esc(describeChanges(state.lastFix.changes))}</span><button type="button" class="btn sm" id="undoFix">Undo</button></div>`;
+  if (!d) {
+    html += state.predErr
+      ? `<div class="verdict warn"><div><h3 class="t-warn">AI Twin unavailable</h3><p>${esc(state.predErr)}</p></div></div><div class="hint">The CAD view, magnetics, run diagnostics and live PIC do not depend on the surrogate.</div>`
+      : '<div class="hint">Waiting for the first prediction…</div>';
+    el.innerHTML = html; return;
+  }
+  const g = d.diagnostics, p = d.predictions, u = d.uncertainty;
+  const V = {READY_FOR_PIC: ['ok', 'Ready for PIC'], CAUTION: ['warn', 'Caution'], BLOCK_BEFORE_PIC: ['crit', 'Block before PIC']}[g.verdict] || ['', g.verdict];
+  const nW = g.warnings.length;
+  html += `<div class="verdict ${V[0]}"><div><h3 class="t-${V[0]}">${esc(V[1])}</h3><p>${nW} warning${nW === 1 ? '' : 's'} · ${esc(g.ceramic)} · ${esc(d.model)}${state.stale ? ' · updating…' : ''}</p></div></div>`;
+  const ps = p.p_stable, fr = p.phi_p85_frac_va, life = p.wall_lifetime_uncapped_khr;
+  html += `<div class="sec"><div class="sec-h"><span>Guard margins</span><em>live · POST /api/predict</em></div><div class="sec-b">` +
+    gaugeHtml('P(stable)', fin(ps) ? fx(ps, 3) : 'n/a', ps, !fin(ps) ? '' : ps >= 0.7 ? 'ok' : ps >= 0.55 ? 'warn' : 'crit', [[0.55, '0.55'], [0.7, '0.70']]) +
+    gaugeHtml('Grounding φ<sub>p85</sub> / V<sub>a</sub>', `${fx(fr, 3)} · ${fx(p.phi_p85_v, 1)} V`, fr / 0.6, fr > 0.35 || p.phi_p85_v > 160 ? 'crit' : fr > 0.25 ? 'warn' : 'ok', [[0.25 / 0.6, '0.25'], [0.35 / 0.6, '0.35']]) +
+    gaugeHtml('Wall life, uncapped', `${fx(life, life < 10 ? 2 : 1)} khr`, lifeFrac(life), life < 1 ? 'crit' : life < 5 ? 'warn' : 'ok', [[lifeFrac(1), '1'], [lifeFrac(5), '5'], [lifeFrac(50), '50 khr']]) +
+    `<div class="kvr"><span>Ensemble max φ<sub>p85</sub> / V<sub>a</sub></span><span>${fx(u.phi_p85_frac_va_max, 3)}</span></div>
+     <div class="kvr"><span>Anode current I<sub>a</sub></span><span>${fx(p.anode_current_a, 3)} ± ${fx(u.anode_current_std_a, 3)} A</span></div>
+     <div class="kvr"><span>Wall erosion</span><span>${fx(p.wall_erosion_mm_khr, 4)} ± ${fx(u.wall_erosion_std_mm_khr, 4)} mm/khr</span></div></div></div>`;
+  const pre = state.presets.get(state.presetId), vp = pre && pre.verified_pic, nMod = modifiedKeys().length;
+  if (vp) {
+    const rows = [['Thrust [mN]', p.thrust_mn, u.thrust_std_mn, vp.thrust_mn, 2], ['I<sub>sp</sub> [s]', p.anode_isp_s, u.anode_isp_std_s, vp.anode_isp_s, 0],
+      ['η<sub>a</sub> [%]', p.anode_efficiency_pct, u.eta_std_pct, vp.anode_efficiency_pct, 1], ['θ<sub>90</sub> [°]', p.theta_90_deg, u.theta_90_std_deg, vp.theta_90_deg, 1],
+      ['Erosion [mm/khr]', p.wall_erosion_mm_khr, u.wall_erosion_std_mm_khr, vp.wall_erosion_mm_khr, 4]];
+    html += `<div class="sec"><div class="sec-h"><span>Twin vs verified PIC</span><em>${esc(state.presetId)}${nMod ? ' baseline' : ''}</em></div><div class="sec-b">
+      <table class="cmp"><tr><th></th><th>Twin</th><th>± σ</th><th>PIC</th><th>Δ</th></tr>${rows.map((r) => {
+        const dl = fin(r[3]) && Math.abs(r[3]) > 1e-12 ? 100 * (r[1] - r[3]) / r[3] : null;
+        return `<tr><td>${r[0]}</td><td>${fx(r[1], r[4])}</td><td>${fx(r[2], r[4])}</td><td>${fx(r[3], r[4])}</td><td>${fin(dl) ? (dl >= 0 ? '+' : '') + fx(dl, 1) + '%' : '—'}</td></tr>`;
+      }).join('')}</table>
+      ${nMod ? `<div class="none" style="padding-top:5px">PIC column is the unmodified preset; ${nMod} parameter${nMod === 1 ? '' : 's'} changed since.</div>` : ''}</div></div>`;
+  }
+  html += `<div class="sec"><div class="sec-h"><span>Pre-PIC warnings</span><em>${nW}</em></div><div class="sec-b">${flagsHtml(g.warnings)}</div></div>`;
+  html += `<div class="sec"><div class="sec-h"><span>Recommended actions</span><em>${g.recommended_actions.length}</em></div><div class="sec-b">${actionsHtml(g.recommended_actions, state.params, null)}</div></div>`;
+  el.innerHTML = html;
+}
+
+/* ═══════════════ right dock: run diagnostics ═══════════════ */
+function runBase(rep, run) {
+  const pid = (run && run.preset) || (state.presets.has(rep.design_id) ? rep.design_id : null);
+  const pre = pid && state.presets.get(pid);
+  const params = {...(pre ? pre.params : state.params)}, m = rep.metrics || {}, gr = m.grounding || {}, er = m.erosion || {};
+  /* the report rounds these, so only override where the run really differs from the base design */
+  const ov = (k, v, tol) => { if (fin(v) && Math.abs(v - params[k]) > tol) params[k] = v; };
+  ov('v_anode_v', gr.v_anode_v, 0.02); ov('wall_eps_r', er.wall_eps_r, 0.02);
+  ov('wall_thickness_mm', er.wall_thickness_mm, 0.002); ov('mag_tilt_m3_deg', er.mag_tilt_m3_deg, 0.02);
+  return {params, presetId: pre ? pid : null, presetBase: pre ? pre.params : null, short: rep.design_id,
+    label: pre ? `${rep.design_id} (preset ${pid} at the run's V_a, wall and θ_M3)` : `${rep.design_id} (current designer at the run's V_a, wall and θ_M3)`};
+}
+function shortPath(p) { const a = String(p || '').split('/'); return a.length > 3 ? '…/' + a.slice(-3).join('/') : String(p || ''); }
+const lc = (v) => esc(String(v ?? '').replace(/_/g, ' ').toLowerCase());
+function renderReport() {
+  const el = $('report'), rep = state.report;
+  pruneFixes('run');
+  if (state.diagBusy) { el.innerHTML = '<div class="hint">Running diagnose_run…</div>'; return; }
+  if (state.diagErr) { el.innerHTML = `<div class="verdict crit"><div><h3 class="t-crit">Diagnosis failed</h3><p>${esc(state.diagErr)}</p></div></div>`; return; }
+  if (!rep) { el.innerHTML = '<div class="hint">Select a verified run or enter a path relative to the repository root.</div>'; return; }
+  const m = rep.metrics || {}, pf = m.performance || {}, gr = m.grounding || {}, os = m.oscillation || {}, md = m.modes_3d3v, er = m.erosion || {};
+  const tone = {HEALTHY: 'ok', WARNING: 'warn', DEGRADED: 'warn', CRITICAL: 'crit'}[rep.verdict] || '';
+  const col = {ok: '#4fae82', warn: '#d6a243', crit: '#d8605a'}[tone] || '#687181', Cc = 2 * Math.PI * 27, sc = clamp(+rep.health_score || 0, 0, 100);
+  const base = runBase(rep, state.reportRun);
+  const kv = (k, v) => `<div class="kvr"><span>${k}</span><span>${v}</span></div>`;
+  const nn = (v, dp, u = '') => fin(v) ? `${fx(v, dp)}${u}` : '—';
+  let html = `<div class="ring"><svg width="66" height="66" viewBox="0 0 66 66" role="img" aria-label="Health score ${sc} of 100">
+      <circle cx="33" cy="33" r="27" fill="none" stroke="#272d38" stroke-width="5"/>
+      <circle cx="33" cy="33" r="27" fill="none" stroke="${col}" stroke-width="5" stroke-dasharray="${(Cc * sc / 100).toFixed(1)} ${Cc.toFixed(1)}" transform="rotate(-90 33 33)"/>
+      <text x="33" y="35" text-anchor="middle" fill="#d6dbe4" font-size="18" font-family="ui-monospace,Menlo,monospace">${sc}</text>
+      <text x="33" y="47" text-anchor="middle" fill="#687181" font-size="8" font-family="ui-monospace,Menlo,monospace">/ 100</text></svg>
+    <div style="min-width:0"><h3 class="t-${tone}">${esc(rep.verdict)}</h3><p title="${esc(rep.source)}">${esc(rep.design_id)}<br>${esc(shortPath(rep.source))}</p>
+      <div style="display:flex;gap:5px;margin-top:6px"><button type="button" class="btn sm" id="repLoad" title="Load ${esc(base.label)} into the designer">Load design</button>
+      <button type="button" class="btn sm" id="repCopy" title="Copy the Markdown report">Copy report</button></div></div></div>`;
+  html += `<div class="sec"><div class="sec-h"><span>Performance</span><em>${esc(pf.status)}${pf.feasible === false ? ' · infeasible' : pf.feasible ? ' · feasible' : ''}</em></div><div class="sec-b">` +
+    kv('Thrust', nn(pf.thrust_mn, 2, ' mN')) + kv('I<sub>sp</sub> anode', nn(pf.anode_isp_s, 0, ' s')) + kv('η<sub>a</sub>', nn(pf.anode_efficiency_pct, 2, ' %')) +
+    kv('θ<sub>90</sub>', nn(pf.theta_90_deg, 2, '°')) + kv('I<sub>a</sub> / I<sub>beam</sub>', `${nn(pf.anode_current_a, 3)} / ${nn(pf.beam_current_a, 3)} A`) +
+    kv('Anode power', nn(pf.anode_power_w, 1, ' W')) + kv('Simulated time', `${nn(pf.time_us, 2, ' µs')}${fin(pf.steps) ? ` · ${pf.steps.toLocaleString('en-US')} steps` : ''}`) + '</div></div>';
+  const gTone = {GROUNDED: 'ok', NOMINAL_BOUNDS: 'ok', MARGINAL: 'warn', UNGROUNDED: 'crit', GUARD_TRIPPED: 'crit'}[gr.status] || '';
+  const frac = gr.phi_p85_frac_va;
+  html += `<div class="sec"><div class="sec-h"><span>Grounding &amp; potential guard</span><em class="t-${gTone}">${lc(gr.status)}</em></div><div class="sec-b">` +
+    gaugeHtml('φ<sub>p85</sub> / V<sub>a</sub>', fin(frac) ? `${fx(frac, 3)} · ${fx(gr.phi_p85_v, 1)} V` : 'not available', fin(frac) ? frac / 0.6 : null,
+      !fin(frac) ? '' : frac > 0.35 ? 'crit' : frac > 0.25 ? 'warn' : 'ok', [[0.25 / 0.6, '0.25'], [0.35 / 0.6, '0.35']]) +
+    kv('V<sub>a</sub>', nn(gr.v_anode_v, 1, ' V')) + kv('φ extrema [min, max]', `[${nn(gr.phi_min_v, 1)}, ${nn(gr.phi_max_v, 1)}] V`) +
+    kv('Guard', gr.guard_tripped ? `<span class="t-crit">tripped${fin(gr.guard_trip_time_us) ? ` at ${fx(gr.guard_trip_time_us, 3)} µs` : ''}</span>` : 'not tripped') +
+    (gr.guard_bounds_v ? kv('Guard bounds', `[${fx(gr.guard_bounds_v[0], 0)}, ${fx(gr.guard_bounds_v[1], 0)}] V`) : '') + '</div></div>';
+  html += `<div class="sec"><div class="sec-h"><span>Oscillation &amp; ballistic TOF</span><em>${os.available ? (os.breathing_mode_detected ? 'breathing mode' : 'quiet') : 'no trajectory'}</em></div><div class="sec-b">`;
+  if (os.available) {
+    const cb = (t, v) => `<div class="ga"><div class="ga-h"><span>${t}</span><b>${nn(v, 3)}</b></div><div class="ga-t zero">${fin(v) ? `<i style="left:${(v >= 0 ? 50 : 50 + 50 * v).toFixed(1)}%;width:${(50 * Math.abs(v)).toFixed(1)}%;background:${v >= 0 ? 'var(--acc)' : '#8a6f9e'}"></i>` : ''}
+      <s style="left:0"><span style="transform:none">−1</span></s><s style="left:100%"><span style="transform:translateX(-100%)">+1</span></s></div></div>`;
+    html += cb('corr(I<sub>a</sub>, T<sub>exit</sub>) zero-lag', os.corr_ia_texit_zero_lag) + cb(`corr TOF-aligned, τ = ${nn(os.tau_plume_us, 3)} µs`, os.corr_ia_texit_tof_aligned) +
+      kv('TOF correlation gain', fin(os.tof_correlation_gain) ? (os.tof_correlation_gain >= 0 ? '+' : '') + fx(os.tof_correlation_gain, 3) : '—') +
+      kv('Dominant frequency', nn(os.dominant_breathing_khz, 1, ' kHz')) + kv('Breathing band 10–100 kHz', os.breathing_mode_detected ? '<span class="t-warn">active</span>' : 'quiet') +
+      kv('I<sub>a</sub> modulation CV', os.fft_ia ? nn(os.fft_ia.modulation_cv, 3) : '—') +
+      kv('T<sub>exit</sub> modulation CV', os.fft_t_exit ? nn(os.fft_t_exit.modulation_cv, 3) : '—') +
+      kv('Active window', os.active_window_us ? `${fx(os.active_window_us[0], 2)} – ${fx(os.active_window_us[1], 2)} µs · ${os.fft_ia ? os.fft_ia.n_samples : '—'} samples` : '—');
+  } else html += '<div class="none">The run has fewer than six trajectory samples, so no FFT or correlation was computed.</div>';
+  html += '</div></div>';
+  html += `<div class="sec"><div class="sec-h"><span>3D3V azimuthal modes</span><em>${md ? `m* = ${md.dominant_spoke_mode}` : 'no 3D3V sign-off'}</em></div><div class="sec-b">`;
+  if (md) {
+    const w = Array.isArray(md.late_w_modes_j) ? md.late_w_modes_j.slice(0, 5) : null;
+    if (w && w.length) {
+      const mx = Math.max(...w.filter(fin)), lo = mx / 1e3;
+      html += w.map((v, i) => `<div class="mode${i === md.dominant_spoke_mode ? ' star' : ''}"><span>m = ${i}</span><div><i style="width:${fin(v) && v > 0 ? (100 * clamp(Math.log10(v / lo) / 3, 0.02, 1)).toFixed(1) : 0}%"></i></div><span>${sci(v)} J</span></div>`).join('') +
+        '<div class="none" style="padding:2px 0 6px">Late-time mode energy, log scale over three decades.</div>';
+    }
+    const aF = (v) => (Math.log10(clamp(v, 1e-3, 1)) + 3) / 3, band = md.ecdi_band || [0.008, 0.16];
+    const aRef = fin(md.late_alpha_eff_exit_cusp) ? md.late_alpha_eff_exit_cusp : md.late_alpha_eff_global;
+    html += `<div class="ga"><div class="ga-h"><span>α<sub>eff</sub> vs ECDI band</span><b>${nn(aRef, 4)}</b></div><div class="ga-t">
+        <i class="band" style="left:${(100 * aF(band[0])).toFixed(1)}%;width:${(100 * (aF(band[1]) - aF(band[0]))).toFixed(1)}%"></i>
+        ${fin(aRef) ? `<u style="left:${(100 * aF(aRef)).toFixed(1)}%"></u>` : ''}
+        <s style="left:${(100 * aF(band[0])).toFixed(1)}%"><span>${band[0]}</span></s><s style="left:${(100 * aF(band[1])).toFixed(1)}%"><span>${band[1]}</span></s></div></div>` +
+      kv('α<sub>eff</sub> exit cusp / global', `${nn(md.late_alpha_eff_exit_cusp, 4)} / ${nn(md.late_alpha_eff_global, 4)}`) +
+      kv('Band status', lc(md.ecdi_band_status)) +
+      kv('Spoke frequency', nn(md.f_spoke_khz, 1, ' kHz')) + kv('Non-axisymmetric energy', fin(md.non_axisym_energy_frac) ? fx(100 * md.non_axisym_energy_frac, 1) + ' %' : '—') +
+      `<div class="none" style="padding-top:4px">${esc(md.spoke_description)}</div>`;
+  } else html += '<div class="none">No companion 3D3V result was found next to this run.</div>';
+  html += '</div></div>';
+  const rTone = {FLIGHT_GRADE_LONG_LIFE: 'ok', MODERATE_EROSION: 'warn', HIGH_EROSION: 'warn', CRITICAL_HIGH_EROSION: 'crit'}[er.regime] || '';
+  const lu = er.wall_lifetime_uncapped_khr;
+  html += `<div class="sec"><div class="sec-h"><span>Erosion &amp; lifetime</span><em class="t-${rTone}">${lc(er.regime)}</em></div><div class="sec-b">` +
+    gaugeHtml('Wall life, uncapped', fin(lu) ? `${fx(lu, lu < 10 ? 2 : 1)} khr` : 'not available', fin(lu) ? lifeFrac(lu) : null, rTone, [[lifeFrac(1), '1'], [lifeFrac(10), '10'], [lifeFrac(50), '50 khr']]) +
+    kv('Ceramic', `${esc(er.ceramic)} · ε<sub>r</sub> ${nn(er.wall_eps_r, 1)}`) + kv('Wall thickness', nn(er.wall_thickness_mm, 2, ' mm')) +
+    kv('Erosion rate', nn(er.erosion_mm_khr, 4, ' mm/khr')) + kv('Life capped at 100 khr', nn(er.wall_lifetime_cap100_khr, 2, ' khr')) +
+    kv('θ<sub>M3</sub>', fin(er.mag_tilt_m3_deg) ? fx(er.mag_tilt_m3_deg, 1) + '°' : 'stepped ring, 0°') +
+    kv('Inward Halbach cant [−42°, −25°]', er.has_inward_halbach_cant ? '<span class="t-ok">yes</span>' : '<span class="t-warn">no</span>') + '</div></div>';
+  html += `<div class="sec"><div class="sec-h"><span>Diagnostic flags</span><em>${(rep.severity_flags || []).length}</em></div><div class="sec-b">${flagsHtml(rep.severity_flags)}</div></div>`;
+  html += `<div class="sec"><div class="sec-h"><span>Root causes</span><em>${(rep.root_causes || []).length}</em></div><div class="sec-b">${(rep.root_causes || []).length ? rep.root_causes.map((c) => `<p class="cause">${esc(c)}</p>`).join('') : '<div class="none">None attributed.</div>'}</div></div>`;
+  html += `<div class="sec"><div class="sec-h"><span>Recommended actions</span><em>${(rep.recommended_actions || []).length}</em></div><div class="sec-b">${actionsHtml(rep.recommended_actions, base.params, base)}
+    ${(rep.recommended_actions || []).length ? `<div class="none" style="padding-top:2px">Apply Fix loads ${esc(base.label)}, applies the change and re-predicts.</div>` : ''}</div></div>`;
+  el.innerHTML = html;
+}
+async function runDiagnose(path, run, silent) {
+  path = String(path || '').trim();
+  if (!path) return;
+  state.diagBusy = true; state.diagErr = null; state.reportRun = run || null;
+  $('diagPath').value = path;
+  for (const b of $('runs').children) b.classList.toggle('on', !!run && b.dataset.id === run.id);
+  renderReport(); updateStatus();
+  const t0 = performance.now();
+  try {
+    const res = await fetch(API + '/api/diagnose', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path})});
+    const rep = await res.json();
+    if (!res.ok) throw new Error(rep.error || `HTTP ${res.status}`);
+    state.report = rep; state.online = true;
+    $('diagTag').textContent = `${rep.design_id} · ${rep.health_score}/100`;
+    log('diagnose', `${rep.design_id} · ${rep.verdict} · health ${rep.health_score}/100 · ${rep.severity_flags.length} flag(s) · ${(performance.now() - t0).toFixed(0)} ms`, rep.verdict === 'HEALTHY' ? 'g' : 'w');
+  } catch (err) {
+    state.report = null; state.diagErr = err.message || String(err);
+    if (!silent) log('diagnose', `${path}: ${state.diagErr}`, 'e');
+  } finally {
+    state.diagBusy = false; renderReport(); updateStatus();
+  }
+}
+function selectRightTab(t) {
+  state.rightTab = t;
+  for (const b of $('rightTabs').children) b.classList.toggle('on', b.dataset.t === t);
+  $('paneGuard').hidden = t !== 'guard'; $('paneRun').hidden = t !== 'run';
+}
+function wireRight() {
+  $('runs').innerHTML = RUNS.map((r) => `<button type="button" data-id="${r.id}" title="${esc(r.path)}"><b>${esc(r.name)}</b><span>${esc(r.note)}</span></button>`).join('');
+  $('rightTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) selectRightTab(b.dataset.t); });
+  $('runs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { const r = RUNS.find((x) => x.id === b.dataset.id); runDiagnose(r.path, r); } });
+  const go = () => { const v = $('diagPath').value.trim(); runDiagnose(v, RUNS.find((r) => r.path === v) || null); };
+  $('diagGo').addEventListener('click', go);
+  $('diagPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  document.querySelector('.dock.right').addEventListener('click', (e) => {
+    const fb = e.target.closest('[data-fix]');
+    if (fb) { const f = fixRegistry.get(+fb.dataset.fix); if (f) applyFix(f); return; }
+    if (e.target.closest('#undoFix')) { undoFix(); return; }
+    if (e.target.closest('#repLoad') && state.report) {
+      const b = runBase(state.report, state.reportRun);
+      if (b.presetBase) state.base = {...FALLBACK, ...b.presetBase};
+      loadDesign(b.params, b.presetId); state.lastFix = null;
+      log('design', `loaded ${b.label}`); setMode('twin'); onParamsChanged(0); renderGuard();
+      return;
+    }
+    if (e.target.closest('#repCopy') && state.report) {
+      const md = state.report.markdown_summary || '';
+      (navigator.clipboard ? navigator.clipboard.writeText(md) : Promise.reject()).then(() => log('diagnose', 'Markdown report copied to the clipboard'), () => log('diagnose', 'Clipboard unavailable in this context', 'w'));
+    }
+  });
+}
+
+/* ═══════════════ live PIC over SSE ═══════════════ */
+function picCfg() {
+  const steps = clamp(parseInt($('simSteps').value, 10) || 60, 5, 50000);
+  const interval = clamp(parseInt($('simInterval').value, 10) || 5, 1, steps);
+  const solver = $('simSolver') ? $('simSolver').value : 'cft_hempt';
+  return {solver, steps, interval, device: $('simDevice').value, quick: $('simQuick').checked};
+}
+function updatePicCfg() {
+  const c = picCfg();
+  const tag = c.solver === 'spt100' ? 'SPT100' : '27D';
+  $('picCfgSum').textContent = `${tag} · ${c.steps} steps · Δ${c.interval} · ${c.device}${c.quick ? '' : ' · full'}`;
+}
+function setPicUi() {
+  $('btnRun').disabled = state.pic.running; $('btnStop').disabled = !state.pic.running;
+  updateStatus();
+}
+function closeStream() { if (state.pic.es) { state.pic.es.close(); state.pic.es = null; } }
+async function startPic() {
+  if (state.pic.running) return;
+  const c = picCfg(), pic = state.pic;
+  const reqPreset = c.solver === 'spt100' ? 'spt100' : (state.presetId || 'cft_hempt');
+  const solverModel = c.solver === 'spt100' ? 'spt100' : 'cft_hempt_27d';
+  Object.assign(pic, {running: true, status: 'starting', step: 0, total: c.steps, jobId: null, backend: '', solverModel});
+  state.traces.pic = {x: [], a: [], b: [], c: [], d: []}; state.picSrc = null;
+  setMode('pic');
+  syncToggles(); fitView(); setPicUi(); renderScopes(); invalidate();
+  log('sim', `POST /api/sim/start · ${reqPreset} (${solverModel}) · ${c.steps} steps · frame every ${c.interval} · ${c.device}${c.quick ? ' · quick' : ''}`);
+  try {
+    const res = await fetch(API + '/api/sim/start', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({preset: reqPreset, quick: c.quick, device: c.device, steps: c.steps, diag_interval: c.interval, params: state.params})});
+    const info = await res.json();
+    if (!res.ok) throw new Error(info.error || `HTTP ${res.status}`);
+    Object.assign(pic, {jobId: info.job_id, total: info.steps, status: 'running', solverModel: info.solver_model || solverModel});
+    log('sim', `job ${info.job_id} running · ${pic.solverModel} · ${info.steps} steps · interval ${info.diag_interval} · ${info.device}`);
+    const es = pic.es = new EventSource(`${API}/api/sim/stream?job_id=${encodeURIComponent(info.job_id)}`);
+    es.addEventListener('frame', (ev) => onFrame(JSON.parse(ev.data)));
+    es.addEventListener('done', (ev) => {
+      const d = JSON.parse(ev.data);
+      closeStream(); pic.running = false; pic.status = d.status;
+      log('sim', `job ${d.job_id} ${d.status} · ${d.frames_emitted} frames`, d.status === 'completed' ? 'g' : 'w'); setPicUi();
+    });
+    es.addEventListener('error', (ev) => {
+      let msg = 'SSE stream disconnected';
+      if (ev.data) { try { msg = JSON.parse(ev.data).error || msg; } catch (_) { /* keep default */ } }
+      else if (!pic.running) return;
+      closeStream(); pic.running = false; pic.status = 'error';
+      log('sim', msg, 'e'); setPicUi(); invalidate();
+    });
+  } catch (err) {
+    pic.running = false; pic.status = 'error';
+    log('sim', `start failed: ${err.message || err}`, 'e'); setPicUi();
+  }
+}
+function onFrame(fr) {
+  const pic = state.pic, tr = state.traces.pic, f = fr.fields;
+  pic.step = fr.step; pic.total = fr.total_steps; pic.backend = fr.backend;
+  const sm = fr.solver_model || (fr.domain && fr.domain.solver_model) || pic.solverModel || 'cft_hempt_27d';
+  pic.solverModel = sm;
+  tr.x.push(fr.step); tr.a.push(fr.T_mN); tr.b.push(fr.I_a); tr.c.push(fr.phi_p85); tr.d.push(fr.N_p);
+  for (const k of Object.keys(tr)) if (tr[k].length > 600) tr[k].shift();
+  if (f && f.nr > 1 && f.nz > 1) {
+    const dom = fr.domain || null;
+    const dz = dom && dom.z_max_mm ? dom.z_max_mm / Math.max(1, f.nz - 1) : f.stride;
+    const dr = dom && dom.r_max_mm ? dom.r_max_mm / Math.max(1, f.nr - 1) : f.stride;
+    const extra = {dz, dr, t_us: fr.t_us, solverModel: sm};
+    if (sm === 'cft_hempt_27d') {
+      extra.wall = state.layout.wall;
+      extra.zE = dom && dom.z_exit_mm ? dom.z_exit_mm : state.layout.zE;
+    }
+    const src = fieldSrc('pic', f, 'phi', extra);
+    let lo = Infinity, hi = -Infinity, nlo = Infinity, nhi = -Infinity;
+    for (let i = 0; i < src.phi.length; i++) { const v = src.phi[i], n = src.ne[i]; if (v < lo) lo = v; if (v > hi) hi = v; if (n < nlo) nlo = n; if (n > nhi) nhi = n; }
+    src.phiMin = lo; src.phiMax = hi > lo ? hi : lo + 1; src.neMax = nhi; src.neMin = Math.min(nhi - 0.5, Math.max(nlo, nhi - 4));
+    const hadSrc = !!state.picSrc;
+    state.picSrc = src;
+    if (!hadSrc) { syncToggles(); fitView(); }
+  }
+  log('frame', `step ${fr.step}/${fr.total_steps} · t ${fr.t_us.toFixed(4)} µs · T ${fr.T_mN.toFixed(4)} mN · I_a ${fr.I_a.toFixed(4)} A · φ_p85 ${fr.phi_p85.toFixed(1)} V · φ [${fr.phi_min.toFixed(0)}, ${fr.phi_max.toFixed(0)}] V · N_p ${fr.N_p} · ${fr.elapsed_s.toFixed(2)} s`);
+  updateStatus(); renderScopes();
+  if (state.mode === 'pic') invalidate();
+}
+async function stopPic() {
+  const pic = state.pic;
+  if (!pic.jobId || !pic.running) return;
+  log('sim', `POST /api/sim/stop · job ${pic.jobId}`);
+  try {
+    const res = await fetch(API + '/api/sim/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job_id: pic.jobId})});
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+  } catch (err) { log('sim', `stop failed: ${err.message || err}`, 'e'); }
+}
+
+/* ═══════════════ toolbar, modes, boot ═══════════════ */
+function setMode(m) {
+  if (state.mode === m) return;
+  state.mode = m;
+  for (const b of $('modeSeg').children) b.classList.toggle('on', b.dataset.mode === m);
+  stage.pin = null; syncToggles(); fitView(); renderScopes(); updateStatus();
+}
+function setView(v) {
+  const wasCad = state.view === 'cad';
+  state.view = v;
+  for (const b of $('viewSeg').children) b.classList.toggle('on', b.dataset.view === v);
+  syncToggles();
+  if (wasCad !== (v === 'cad') && state.mode === 'pic') fitView();
+  invalidate();
+}
+function syncToggles() {
+  const cad = state.view === 'cad', dual = state.view === 'dual';
+  $('tgMirror').classList.toggle('on', dual || state.mirror); $('tgMirror').disabled = dual;
+  $('tgMirror').title = dual ? 'Dual split is always mirrored: φ above the axis, nₑ below' : 'Mirror the half-plane about the axis';
+  $('tgGeom').classList.toggle('on', cad || state.geom); $('tgGeom').disabled = cad;
+  $('tgB').classList.toggle('on', cad ? state.showB.cad : state.showB.field); $('tgB').disabled = usePicDomain();
+  $('tgProbe').classList.toggle('on', state.probe);
+  $('cmapSel').disabled = cad;
+}
+function selectPreset(id, predictDelay = 0) {
+  const pre = state.presets.get(id);
+  if (!pre) return;
+  state.base = {...FALLBACK, ...pre.params}; state.lastFix = null;
+  loadDesign(pre.params, id);
+  state.traces.twin = {x: [], a: [], b: [], c: [], d: []}; state.edits = 0;
+  $('presetSel').title = pre.label;
+  log('design', `preset ${id} (${pre.source}) · ${pre.label}`);
+  onParamsChanged(predictDelay); renderGuard();
+}
+function exportDesign() {
+  const d = state.pred, mod = modifiedKeys();
+  const doc = {schema: 'graphic-studio-design/1', exported_at: new Date().toISOString(), engine_version: state.health ? state.health.engine_version : null,
+    design_id: mod.length ? `${state.presetId}_mod` : state.presetId, base_preset: state.presetId, modified_params: mod,
+    params: state.params,
+    prediction: d && !state.stale ? {model: d.model, device: d.device, n_members: d.n_members, latency_ms: d.latency_ms, predictions: d.predictions, uncertainty: d.uncertainty, diagnostics: d.diagnostics} : null};
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], {type: 'application/json'}));
+  a.download = `${doc.design_id}_design.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  log('design', `exported ${a.download} (${mod.length} modified, prediction ${doc.prediction ? 'included' : 'omitted'})`);
+}
+async function loadHealth(quiet) {
+  try {
+    const res = await fetch(API + '/api/health');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const h = state.health = await res.json();
+    const was = state.online; state.online = true;
+    $('simDevice').options[1].disabled = !h.cuda_available;
+    if (!h.cuda_available) { $('simDevice').value = 'cpu'; $('simDevice').options[1].textContent = 'cuda (unavailable)'; }
+    if (!quiet || was === false) log('health', `engine v${h.engine_version} · ${h.compute_device} · surrogate ${h.surrogate.available ? `available (${h.surrogate.n_members} members)` : 'unavailable'} · warp ${h.warp_available ? 'yes' : 'no'} · ${h.platform}`);
+  } catch (err) {
+    if (state.online !== false) log('health', `GET /api/health failed: ${err.message || err}`, 'e');
+    state.online = false; state.health = null;
+  }
+  updateHw(); updateStatus(); updatePicCfg();
+}
+async function loadPresets() {
+  try {
+    const res = await fetch(API + '/api/presets');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    for (const p of data.presets) state.presets.set(p.design_id, p);
+  } catch (err) {
+    log('presets', `GET /api/presets failed: ${err.message || err} — using the bundled cv2_v3p_05 parameters`, 'e');
+    state.presets.set('cv2_v3p_05', {design_id: 'cv2_v3p_05', label: 'cv2_v3p_05 (bundled fallback)', category: 'prospective_champion', source: 'bundled', params: {...FALLBACK}, verified_pic: null});
+  }
+  const ids = [...PRESET_IDS.filter((id) => state.presets.has(id)), ...[...state.presets.keys()].filter((id) => !PRESET_IDS.includes(id))];
+  $('presetSel').innerHTML = ids.map((id) => { const p = state.presets.get(id); return `<option value="${esc(id)}" title="${esc(p.label)}">${esc(id)} — ${esc(CATEGORY[p.category] || p.category)}</option>`; }).join('');
+}
+function wireChrome() {
+  $('presetSel').addEventListener('change', (e) => selectPreset(e.target.value));
+  $('modeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
+  $('viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
+  $('cmapSel').addEventListener('change', (e) => { state.cmap = e.target.value; invalidate(); });
+  $('tgMirror').addEventListener('click', () => { state.mirror = !state.mirror; syncToggles(); fitView(); });
+  $('tgGeom').addEventListener('click', () => { state.geom = !state.geom; syncToggles(); invalidate(); });
+  $('tgB').addEventListener('click', () => { const k = state.view === 'cad' ? 'cad' : 'field'; state.showB[k] = !state.showB[k]; syncToggles(); invalidate(); });
+  $('tgProbe').addEventListener('click', () => { state.probe = !state.probe; syncToggles(); invalidate(false); });
+  $('btnFit').addEventListener('click', fitView);
+  $('btnRun').addEventListener('click', startPic);
+  $('btnStop').addEventListener('click', stopPic);
+  $('btnExport').addEventListener('click', exportDesign);
+  $('btnReset').addEventListener('click', () => { state.lastFix = null; loadDesign(state.base, state.presetId); log('design', `reset to ${state.presetId}`); onParamsChanged(0); renderGuard(); });
+  const pop = $('picPop'), cfgBtn = $('btnPicCfg');
+  const togglePop = (open) => { pop.hidden = !open; cfgBtn.setAttribute('aria-expanded', String(open)); };
+  cfgBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePop(pop.hidden); });
+  pop.addEventListener('click', (e) => e.stopPropagation());
+  pop.addEventListener('input', updatePicCfg);
+  pop.addEventListener('change', updatePicCfg);
+  document.addEventListener('click', () => togglePop(false));
+  $('deckTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    state.deckTab = b.dataset.t;
+    for (const x of $('deckTabs').children) x.classList.toggle('on', x === b);
+    $('paneTele').hidden = state.deckTab !== 'tele'; $('paneLog').hidden = state.deckTab !== 'log';
+    if ($('center').classList.contains('deck-min')) $('deckToggle').click();
+    if (state.deckTab === 'log') $('log').scrollTop = $('log').scrollHeight; else renderScopes();
+  });
+  $('deckToggle').addEventListener('click', () => {
+    const min = $('center').classList.toggle('deck-min');
+    $('deckToggle').setAttribute('aria-expanded', String(!min));
+    $('deckToggle').title = min ? 'Expand telemetry deck' : 'Collapse telemetry deck';
+    $('deckToggle').firstElementChild.style.transform = min ? 'rotate(180deg)' : '';
+    $('paneTele').style.display = $('paneLog').style.display = min ? 'none' : '';
+    requestAnimationFrame(renderScopes);
+  });
+  $('logClear').addEventListener('click', () => { $('log').innerHTML = ''; logN = 0; $('logCnt').textContent = '0'; });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { togglePop(false); if (stage.pin) { stage.pin = null; invalidate(false); } return; }
+    if (e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    const v = {1: 'dual', 2: 'phi', 3: 'ne', 4: 'cad'}[e.key];
+    if (v) setView(v); else if (e.key === 'f' || e.key === 'F') fitView();
+  });
+  window.addEventListener('pagehide', () => {
+    if (state.pic.running && state.pic.jobId && navigator.sendBeacon) navigator.sendBeacon(`${API}/api/sim/stop?job_id=${encodeURIComponent(state.pic.jobId)}`);
+  });
+}
+async function init() {
+  buildInspector(); wireInspector(); wireStage(); wireRight(); wireChrome();
+  syncAllRows(); updateDerived(); updateDesignTag(); syncToggles(); renderKpis(); renderGuard(); renderReport(); setPicUi(); updatePicCfg();
+  invalidate(); renderScopes();
+  log('studio', `GraPHIC Studio UI ready · API ${API}`);
+  await Promise.all([loadHealth(), loadPresets()]);
+  selectPreset(state.presets.has('cv2_v3p_05') ? 'cv2_v3p_05' : [...state.presets.keys()][0]);
+  runDiagnose(RUNS[0].path, RUNS[0], true);
+  setInterval(() => loadHealth(true), 20000);
+}
+window.__studio = {state, stage, resolveLayout, buildLoops, psiAt, bAt, fixesFor};
+init();
+})();
+</script>
+</body>
+</html>

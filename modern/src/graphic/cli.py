@@ -4,6 +4,8 @@ Entrypoints:
     graphic info
     graphic list
     graphic run <preset> [--quick] [--device cuda|cpu] [--steps N] [--output-json PATH]
+    graphic diagnose <path> [--json] [--output-json PATH]
+    graphic studio [--host 127.0.0.1] [--port 8765] [--open]
 """
 
 from __future__ import annotations
@@ -92,6 +94,8 @@ def _to_jsonable(obj: Any) -> Any:
         return {str(k): _to_jsonable(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [_to_jsonable(v) for v in obj]
+    if isinstance(obj, (np.bool_, bool)):
+        return bool(obj)
     if isinstance(obj, (np.floating, float)):
         return float(obj)
     if isinstance(obj, (np.integer, int)):
@@ -288,6 +292,43 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_diagnose(args: argparse.Namespace) -> int:
+    from cft_revival.pic2d.diagnostics_copilot import diagnose_run
+
+    try:
+        report = diagnose_run(args.path)
+    except FileNotFoundError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f"Diagnosis failed: {exc}", file=sys.stderr)
+        return 1
+
+    clean = _to_jsonable(report)
+    if args.output_json:
+        out_path = Path(args.output_json)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(clean, indent=2), encoding="utf-8")
+
+    if args.json:
+        print(json.dumps(clean, indent=2))
+    else:
+        print(report["markdown_summary"])
+    return 0
+
+
+def _cmd_studio(args: argparse.Namespace) -> int:
+    from cft_revival.studio.server import run_studio_server
+
+    return int(
+        run_studio_server(
+            host=str(args.host),
+            port=int(args.port),
+            open_browser=bool(args.open),
+        )
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="graphic",
@@ -313,6 +354,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--no-cuda-graph", action="store_true", help="Disable CUDA graph capture.")
     p_run.add_argument("--output-json", type=str, default=None, help="Write JSON output to file.")
     p_run.set_defaults(func=_cmd_run)
+
+    p_diag = sub.add_parser(
+        "diagnose",
+        help="Run autonomous physics diagnostics on a GraPHIC result JSON, NPZ, or directory.",
+    )
+    p_diag.add_argument("path", type=str, help="Path to GraPHIC result JSON, episode/3D3V NPZ, or run directory.")
+    p_diag.add_argument("--json", action="store_true", help="Output machine-readable JSON report.")
+    p_diag.add_argument("--output-json", type=str, default=None, help="Also save JSON report to file.")
+    p_diag.set_defaults(func=_cmd_diagnose)
+
+    p_studio = sub.add_parser(
+        "studio",
+        help="Launch the local-first GraPHIC Studio HTTP + SSE backend server.",
+    )
+    p_studio.add_argument("--host", type=str, default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
+    p_studio.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765).")
+    p_studio.add_argument("--open", action="store_true", help="Open the Studio URL in the default browser.")
+    p_studio.set_defaults(func=_cmd_studio)
     return parser
 
 

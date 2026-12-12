@@ -1,0 +1,6 @@
+name = "graphic_formal"
+version = "0.1.0"
+defaultTargets = ["GraPHICFormal"]
+
+[[lean_lib]]
+name = "GraPHICFormal"

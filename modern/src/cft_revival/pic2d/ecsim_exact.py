@@ -96,15 +96,24 @@ from .poisson import (
     boundary_potential_array,
     field_energy_j,
 )
-from .warp_backend import (
-    REDUCTION_GROUP,
-    REDUCTION_THREADS,
-    apply_dirichlet_kernel,
-    dot_stride_kernel,
-    final_sum_kernel,
-    matvec_kernel,
-    reduce_stage_kernel,
-)
+try:
+    from .warp_backend import (
+        REDUCTION_GROUP,
+        REDUCTION_THREADS,
+        apply_dirichlet_kernel,
+        dot_stride_kernel,
+        final_sum_kernel,
+        matvec_kernel,
+        reduce_stage_kernel,
+    )
+except ImportError:  # pragma: no cover - optional warp dependency
+    REDUCTION_GROUP = 128
+    REDUCTION_THREADS = 256
+    apply_dirichlet_kernel = None  # type: ignore[assignment]
+    dot_stride_kernel = None  # type: ignore[assignment]
+    final_sum_kernel = None  # type: ignore[assignment]
+    matvec_kernel = None  # type: ignore[assignment]
+    reduce_stage_kernel = None  # type: ignore[assignment]
 from .warp_poisson_ecsim_mg import ECsimMGConfig, MixedPrecisionECsimMG, WarpECsimMG
 
 try:

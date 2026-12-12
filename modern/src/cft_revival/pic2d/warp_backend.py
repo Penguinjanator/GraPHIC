@@ -180,6 +180,26 @@ def stream_seed(seed: int, step: int, stream: int) -> int:
     return int.from_bytes(digest[:4], "little") & 0x7FFFFFFF
 
 
+# Optional Warp kernel placeholders so CPU-only / Warp-free environments can import pic2d cleanly
+F64 = None  # type: ignore[assignment]
+apply_dirichlet_kernel = None  # type: ignore[assignment]
+dot_stride_kernel = None  # type: ignore[assignment]
+ecsim_chi_kernel = None  # type: ignore[assignment]
+ecsim_cond_r_kernel = None  # type: ignore[assignment]
+ecsim_cond_z_kernel = None  # type: ignore[assignment]
+efield_kernel = None  # type: ignore[assignment]
+final_sum_kernel = None  # type: ignore[assignment]
+host_source_kernel = None  # type: ignore[assignment]
+int_to_charge_kernel = None  # type: ignore[assignment]
+isotropic = None  # type: ignore[assignment]
+kinetic_energy = None  # type: ignore[assignment]
+matvec_kernel = None  # type: ignore[assignment]
+reduce_stage_kernel = None  # type: ignore[assignment]
+relativistic_boris = None  # type: ignore[assignment]
+rotate_about_field = None  # type: ignore[assignment]
+sigma_lookup = None  # type: ignore[assignment]
+wall_int_to_charge_kernel = None  # type: ignore[assignment]
+
 if wp is not None:
     F64 = wp.float64
     F32 = wp.float32
