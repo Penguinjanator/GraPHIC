@@ -49,15 +49,15 @@ graphic run git-optics --quick --device cuda
 
 ### Studio and AI Twin v3
 
-Use a full checkout for Studio. The [public release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) contains five CFT/HEMPT models, normalization statistics and a separate stability classifier. The training corpus is separate.
+Install the 1.2.0 wheel in a fresh Python environment to run Studio without a checkout. The [public release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) contains five CFT/HEMPT models, normalization statistics and a separate stability classifier. The training corpus is separate.
 
 ```bash
-python -m pip install -e ".[studio,test]"
+python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
 graphic models download
 graphic studio --open
 ```
 
-The downloader verifies the 159 MiB bundle at `out/ai-twin-v3`. For a local smoke test, follow the [60-step CPU example](HOW_TO_USE.md#ai-twin-and-pic-validation). Set `GRAPHIC_STUDIO_DATA` to a temporary directory for automated tests to keep test runs separate from the user's history. The Validation tab scores qualified runs against the prediction saved before launch. Imported campaigns are retrospective. `graphic models retrain` creates a separate candidate from eligible episodes.
+For editable development, use `python -m pip install -e ".[studio,test]"` from the repository root instead of the wheel command. The downloader verifies the 159 MiB bundle in `ai-twin-v3/` under `GRAPHIC_HOME`, defaulting to `~/.graphic` for wheels and `out/` for a checkout. Studio data defaults to `studio/` under the same root. For a local smoke test, follow the [60-step CPU example](HOW_TO_USE.md#ai-twin-and-pic-validation). Set `GRAPHIC_STUDIO_DATA` to a temporary directory for automated tests to keep test runs separate from the user's history. The Validation tab scores qualified runs against the prediction saved before launch. Imported campaigns are retrospective. `graphic models retrain` creates a separate candidate from eligible episodes.
 
 ## 3. Canonical CLI Execution Pattern
 

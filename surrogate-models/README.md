@@ -2,19 +2,22 @@
 
 ## AI Twin v3
 
-Use the [public v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) for local predictions on 27-parameter CFT/HEMPT designs. The core simulator can run without PyTorch. The `studio` extra installs PyTorch and SciPy for inference and fine-tuning.
-
-Run these commands from the root of a current GraPHIC checkout.
+Run the five-model [AI Twin v3 ensemble](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) locally on 27-parameter CFT/HEMPT designs. Install the GraPHIC 1.2.0 wheel in a fresh Python environment. No repository clone is required. SciPy comes with the core package. The `studio` extra adds PyTorch for inference and fine-tuning.
 
 ```bash
-python -m pip install -e ".[studio]"
+python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
 graphic models download
 graphic studio --open
 ```
 
-The downloader verifies SHA-256 before installing the 159 MiB archive under `out/ai-twin-v3/`. You can rerun the command to verify the files. Inference runs locally after installation. The archive excludes the 1,926 training and validation episodes.
+The downloader verifies the 159 MiB archive against its pinned SHA-256 before installation. Rerun `graphic models download` to check the installed files. Inference runs locally. The archive excludes the 1,926 training and validation episodes.
 
-| Directory under `out/ai-twin-v3/` | Model checkpoints | Other files |
+The wheel stores data under `~/.graphic/` by default. An editable source installation uses `out/` in the checkout. Set `GRAPHIC_HOME` before downloading and launching Studio to choose a different root.
+
+- `ai-twin-v3/` holds the models listed below.
+- `studio/` holds reports in `runs/`, summaries in `index/`, training data in `episodes/` and fine-tuned bundles in `candidates/`. Set `GRAPHIC_STUDIO_DATA` to override only this directory. Use the same environment for Studio and the training command.
+
+| Directory under `ai-twin-v3/` | Model checkpoints | Other files |
 | --- | --- | --- |
 | `surrogate_s4a_clean_log10_ft/` | `ufno-2d.pt` and `transolver.pt`, both fine-tuned | `norm_stats.npz` and `stability_classifier.pt` |
 | `surrogate_s4a_clean_log10_scratch/` | `ufno-2d.pt`, `transolver.pt` and `transolver-xl.pt`, all trained from scratch | `norm_stats.npz` |
@@ -27,7 +30,7 @@ Each member predicts thrust, anode current, divergence and wall erosion. The loa
 
 ### Fine-tune a candidate
 
-Qualified Studio runs produce `out/studio/episodes/episode_<job_id>.npz`. The training command needs at least three distinct designs. It holds out about 20% of designs (at least one), keeping repeated runs of a design together. Each member starts from its v3 weights.
+Qualified Studio runs save `episodes/episode_<job_id>.npz` in the Studio data directory. The training command needs at least three distinct designs. It holds out about 20% of designs (at least one), keeping repeated runs of a design together. Each member starts from its v3 weights.
 
 ```bash
 graphic models retrain --epochs 1 --device cpu
@@ -43,7 +46,17 @@ graphic studio --model-dir "CANDIDATE_DIR" --port 8766 --open
 
 The original weights, normalization and stability classifier remain unchanged.
 
-## Folder Structure
+## Source checkout for architecture benchmarks
+
+The benchmark scripts and tests below use a full checkout. In a separate Python environment, run the following commands.
+
+```bash
+git clone https://github.com/terrorproforma/GraPHIC.git
+cd GraPHIC
+python -m pip install -e ".[studio,test]"
+```
+
+### Folder structure
 
 ```text
 surrogate-models/
@@ -75,7 +88,7 @@ surrogate-models/
 
 ## Benchmark commands
 
-The scripts train architectures from scratch and write evaluation reports. Without `--dataset`, the two shootouts use synthetic data. Install the `studio` extra and run these commands from the repository root. No model download is required.
+The scripts train architectures from scratch and write evaluation reports. Without `--dataset`, the two shootouts use synthetic data. Run these commands from the repository root. No model download is required.
 
 ### 1. Run the Head-to-Head Shootout (`ufno-2d` vs. `transolver`)
 ```bash
@@ -120,9 +133,7 @@ python surrogate-models/scripts/run_shootout.py \
 
 ### 4. Run Verification Tests
 
-Install the test extra alongside Studio.
 ```bash
-python -m pip install -e ".[studio,test]"
 pytest surrogate-models/tests/test_surrogate_models.py -v
 ```
 

@@ -470,7 +470,7 @@ table.cmp tr:last-child td{border-bottom:0}
   <div class="dock-b" id="paneGuard"></div>
   <div class="dock-b" id="paneRun" hidden>
     <div class="sec">
-      <div class="sec-h"><span>Verified runs on disk</span><em>POST /api/diagnose</em></div>
+      <div class="sec-h"><span>Campaign shortcuts</span><em>POST /api/diagnose</em></div>
       <div class="sec-b">
         <div class="runs" id="runs"></div>
         <div class="pathrow">
@@ -1658,7 +1658,7 @@ function renderGuard() {
   if (state.lastFix) html += `<div class="undo"><span>Applied ${esc(state.lastFix.label)}${state.lastFix.loaded ? ` on ${esc(state.lastFix.loaded)}` : ''}<br>${esc(describeChanges(state.lastFix.changes))}</span><button type="button" class="btn sm" id="undoFix">Undo</button></div>`;
   if (!d) {
     html += state.predErr
-      ? `<div class="verdict warn"><div><h3 class="t-warn">AI Twin unavailable</h3><p>${esc(state.predErr)}</p></div></div><div class="hint">To install the Twin, run these commands from the GraPHIC repository root in your Studio environment.<br><code>python -m pip install -e ".[studio]"</code><br><code>graphic models download</code><br>Restart Studio with <code>graphic studio --open</code>. CAD, magnetics, diagnostics and live PIC remain available without the Twin.</div>`
+      ? `<div class="verdict warn"><div><h3 class="t-warn">AI Twin unavailable</h3><p>${esc(state.predErr)}</p></div></div><div class="hint">Run these commands in your Studio environment.<br><code>python -m pip install "torch&gt;=2.2"</code><br><code>graphic models download</code><br>Restart Studio with <code>graphic studio --open</code>. CAD, magnetics, diagnostics and live PIC remain available without the Twin.</div>`
       : '<div class="hint">Waiting for the first prediction…</div>';
     el.innerHTML = html; return;
   }
@@ -1710,7 +1710,7 @@ function renderReport() {
   pruneFixes('run');
   if (state.diagBusy) { el.innerHTML = '<div class="hint">Running diagnose_run…</div>'; return; }
   if (state.diagErr) { el.innerHTML = `<div class="verdict crit"><div><h3 class="t-crit">Diagnosis failed</h3><p>${esc(state.diagErr)}</p></div></div>`; return; }
-  if (!rep) { el.innerHTML = '<div class="hint">Select a verified run or enter a path relative to the repository root.</div>'; return; }
+  if (!rep) { el.innerHTML = '<div class="hint">Enter the path to a local result file or run directory. The shortcuts above require campaign data, which is separate from the model download.</div>'; return; }
   const m = rep.metrics || {}, pf = m.performance || {}, gr = m.grounding || {}, os = m.oscillation || {}, md = m.modes_3d3v, er = m.erosion || {};
   const tone = {HEALTHY: 'ok', WARNING: 'warn', DEGRADED: 'warn', CRITICAL: 'crit'}[rep.verdict] || '';
   const col = {ok: '#4fae82', warn: '#d6a243', crit: '#d8605a'}[tone] || '#687181', Cc = 2 * Math.PI * 27, sc = clamp(+rep.health_score || 0, 0, 100);

@@ -17,9 +17,9 @@ For **Studio and the five pretrained models**, go to [AI Twin and PIC validation
 | **OS** | Linux (Ubuntu 22.04+) or Windows 10/11 | Linux, Windows, or macOS |
 | **Python** | 3.10 – 3.12 | 3.10+ |
 | **GPU** | NVIDIA CUDA GPU (RTX 3090/4090/5090, L4, A100, H100; CUDA 12+) | None required for CPU inference or quick CPU PIC runs |
-| **Core Packages** | `numpy>=1.24,<3`, `warp-lang>=1.14,<2` | `numpy>=1.24,<3`, `warp-lang>=1.14,<2` |
-| **AI Twin** | Source checkout with `.[studio]`, PyTorch and SciPy | Same installation on CPU or Apple Silicon, no cloud account required |
-| **Optional** | `matplotlib`, `scipy` (figures), `pytest` (tests), `nvcc` (compiles custom native CUDA C++ `.cu` hot-path kernels: `TileSmem2DEngine`, super-particle, ECsim-MG, DSMC) | `pytest>=8` |
+| **Core packages** | `numpy>=1.24,<3`, `warp-lang>=1.14,<2`, `scipy>=1.11` | Same dependencies |
+| **AI Twin** | The `studio` extra installs `torch>=2.2` | Same installation on CPU or Apple Silicon, no cloud account required |
+| **Optional** | `matplotlib` (figures), `pytest` (tests), `nvcc` (compiles custom native CUDA C++ `.cu` hot-path kernels: `TileSmem2DEngine`, super-particle, ECsim-MG, DSMC) | `pytest>=8` |
 
 ---
 
@@ -27,7 +27,7 @@ For **Studio and the five pretrained models**, go to [AI Twin and PIC validation
 
 ### Option 1 · Core simulator CLI from PyPI
 
-GraPHIC is published on PyPI as a lightweight (~1.2 MB) universal pure-Python wheel bundling all SHA-256-pinned cross sections and custom CUDA C++ `.cu` kernel sources:
+The core package includes SHA-256-pinned cross sections and CUDA C++ kernel sources. For the five-model AI Twin, use the [Studio install](#ai-twin-and-pic-validation).
 
 ```bash
 python -m pip install graphic-pic
@@ -57,21 +57,30 @@ pip install -e ".[viz,test]"
 
 ### AI Twin and PIC validation
 
-Studio uses the model architectures in `surrogate-models/` and the design builder in `MDO/`. Use the full repository for the [public v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). Run these commands in a fresh Python environment on Linux, macOS or Windows PowerShell. Skip the clone and directory change if you are already at the root of an up-to-date checkout.
+The [GraPHIC 1.2.0 wheel](https://github.com/terrorproforma/GraPHIC/releases/tag/v1.2.0) includes Studio, the CFT design builder and the model architectures. In a fresh Python 3.10+ environment on Linux, macOS or Windows PowerShell, install the wheel and download the [public v3 weights](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). No repository clone is required.
 
 ```bash
-git clone https://github.com/terrorproforma/GraPHIC.git
-cd GraPHIC
-python -m pip install -e ".[studio]"
+python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
 graphic models download
 graphic studio --open
 ```
+
+For development, replace the first command with `python -m pip install -e ".[studio]"` from the root of a current checkout. The download and launch commands are the same.
 
 **First check without cloud charges.** Open [Studio](http://127.0.0.1:8765/). Select `cv2_v3p_05`, wait for the five models to load and change the anode voltage. Open the settings next to **Stop** and select CFT/HEMPT, local CPU and quick mode. At Δt = 8 ps, a duration of 0.00048 µs gives 60 steps. Run PIC and open **Validation**. Expect transient maps and blank steady-state scores. This checks the workflow in a short run.
 
 For a scriptable inference check, see the [Python example](surrogate-models/DATASET_CARD.md#quickstart-python-usage). The [model guide](surrogate-models/README.md#ai-twin-v3) lists the files and the [campaign guide](MDO/README.md#compare-a-cft-campaign-in-studio) covers importing existing results.
 
-The downloader checks the 159 MiB archive against a pinned SHA-256 before installing under `out/ai-twin-v3`. Running it again checks the installed files. The release contains two fine-tuned models, three trained from scratch, both sets of normalization statistics and the separate stability classifier. Training data and user runs stay out of the release. Studio uses `--model-dir` when specified. Otherwise it looks in `out/ai-twin-v3` and uses local v3 training outputs under `out/` only if that directory is absent. Restart Studio after installing weights.
+The downloader checks the 159 MiB archive against a pinned SHA-256 before installing the model files. Running it again checks the installed files. The release contains two fine-tuned models, three trained from scratch, both sets of normalization statistics and the separate stability classifier. Training data and user runs stay out of the release. Restart Studio after installing weights.
+
+| Data | Wheel default | Editable checkout default |
+| --- | --- | --- |
+| Model bundle | `~/.graphic/ai-twin-v3` | `out/ai-twin-v3` |
+| Reports and summaries | `~/.graphic/studio/runs` and `index` | `out/studio/runs` and `index` |
+| Training episodes | `~/.graphic/studio/episodes` | `out/studio/episodes` |
+| Candidates | `~/.graphic/studio/candidates` | `out/studio/candidates` |
+
+Here `~` means your user home directory. Set `GRAPHIC_HOME` to replace `~/.graphic` or the checkout’s `out/` directory. Set `GRAPHIC_STUDIO_DATA` to override only the `studio/` directory. Use consistent settings for download, launch, campaign import and training. Studio uses `--model-dir` when supplied. Otherwise it looks for `ai-twin-v3` under the data root and uses local training outputs directly under that root only when the bundle directory is absent.
 
 **Design and simulate.** Change a CFT/HEMPT design in the inspector. The Twin runs locally on CUDA, Apple MPS plus CPU, or CPU. Starting PIC freezes the exact 27 inputs, ensemble prediction, field grids and member spread before dispatch. Changing the editor later leaves this record intact. Without weights, PIC can still run and collect eligible data. The Twin does not cover SPT-100.
 
@@ -83,34 +92,34 @@ The maps share a scale for the two sources and use a zero-centered scale for Twi
 
 #### Run history and retraining
 
-Studio stores reports under `out/studio/runs` and summaries under `out/studio/index`. Set `GRAPHIC_STUDIO_DATA` before starting Studio and use the same value for `graphic models compare` and `graphic models retrain` to change the data root. Validation uses the latest qualified run per design and model bundle. [Imported campaigns](MDO/README.md#compare-a-cft-campaign-in-studio) have separate retrospective scores and never enter the training pool.
+Validation uses the latest qualified run per design and model bundle. [Imported campaigns](MDO/README.md#compare-a-cft-campaign-in-studio) have separate retrospective scores and never enter the training pool.
 
-Qualified new runs automatically append native-grid episodes to `out/studio/episodes`. Once there are at least three distinct designs, train and review a separate candidate.
+Qualified new runs automatically save native-grid episodes in the Studio `episodes/` directory. Once there are at least three distinct designs, train and review a separate candidate.
 
 ```bash
 graphic models retrain --epochs 1 --device cpu
-graphic studio --model-dir out/studio/candidates/CANDIDATE_ID --port 8766 --open
+graphic studio --model-dir "CANDIDATE_PATH" --port 8766 --open
 ```
 
-Replace `out/studio/candidates/CANDIDATE_ID` with the candidate path printed by the training command. Use `--device cuda` on an available CUDA machine. Fine-tuning starts from v3, groups repeated designs for a deterministic holdout, and trains each member against measured targets only. Coarse-grid episodes use canonical geometry inputs with model outputs sampled on the native nodes. The classifier and normalization remain fixed. Check each member’s before/after holdout loss in `report.json`, then evaluate on independent PIC designs before adopting a candidate. The minimum dataset size only supports a pipeline check. No candidate is promoted automatically.
+Replace `CANDIDATE_PATH` with the candidate path printed by the training command. Use `--device cuda` on an available CUDA machine. Fine-tuning starts from v3, groups repeated designs for a deterministic holdout, and trains each member against measured targets only. Coarse-grid episodes use canonical geometry inputs with model outputs sampled on the native nodes. The classifier and normalization remain fixed. Check each member’s before/after holdout loss in `report.json`, then evaluate on independent PIC designs before adopting a candidate. The minimum dataset size only supports a pipeline check. No candidate is promoted automatically.
 
 #### Troubleshooting the Twin
 
 | Symptom | What to check |
 | --- | --- |
-| `graphic models` is missing | Activate the environment used for the editable install. Run `python -m graphic models --help` in that environment. Upgrade the checkout and reinstall `.[studio]` if needed. |
-| Studio shows “AI Twin unavailable” | Run `graphic models download` in the checkout, then restart the server. Check `torch_available` and `surrogate.checkpoints_present` at [local health](http://127.0.0.1:8765/api/health). |
-| Download or verification fails | Check access to the [release assets](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). If installed files fail verification, move `out/ai-twin-v3` aside and rerun the downloader. Keep any locally trained models separate. |
+| `graphic models` is missing | Activate the environment where you installed Studio. Check `python -m graphic --version` and `python -m graphic models --help`. If needed, repeat the Studio install above. |
+| Studio shows “AI Twin unavailable” | Run `graphic models download` in the same Python environment, then restart the server. Check `torch_available` and `surrogate.checkpoints_present` at [local health](http://127.0.0.1:8765/api/health). |
+| Download or verification fails | Check access to the [release assets](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). If installed files fail verification, move the reported `ai-twin-v3` directory aside and rerun the downloader. Keep any locally trained models separate. |
 | Validation shows no scores | Check the run status and the convergence reason. Short or interrupted runs cannot supply steady-state scores. A run without a frozen prediction cannot supply prediction errors. |
 | The campaign viewer is already using port 8765 | Run `graphic studio --port 8766 --open`. |
 
 ### Studio PIC runs from a local desktop
 
-From the repository checkout, start `graphic studio` and open [Studio](http://127.0.0.1:8765/). Open the settings button next to **Stop**. Choose the solver and compute target, then enter **Δt in picoseconds** and **duration in microseconds**. An 8 ps timestep over 15 µs gives 1,875,000 steps. Studio rounds fractional counts up to the next whole step and shows the resulting duration. Leave **Steps per frame** empty for automatic sampling.
+Start `graphic studio` and open [Studio](http://127.0.0.1:8765/). Open the settings button next to **Stop**. Choose the solver and compute target, then enter **Δt in picoseconds** and **duration in microseconds**. An 8 ps timestep over 15 µs gives 1,875,000 steps. Studio rounds fractional counts up to the next whole step and shows the resulting duration. Leave **Steps per frame** empty for automatic sampling.
 
 - **Local CPU** supports short checks up to 10,000 steps. Start with the default 60-step quick case. **Local CUDA** requires a CUDA device visible to NVIDIA Warp. Apple MPS accelerates the AI Twin only.
 - **GCP · Vertex AI Spot** runs a new, billable single-GPU job on the project's existing Vertex infrastructure. Sign in with `gcloud auth login` and select **Check access** to check read access to Vertex and GCS. This check allocates no GPU and does not verify launch quota. Choose A100 or H100 and a runtime cap in minutes. Confirm the launch after reviewing the project and settings. Studio uses the project, bucket and pinned image from [the campaign launcher](MDO/gcp/campaign_launcher.py) in `us-central1`. Each job uploads the solver and design and writes the latest available field snapshot under `gs://<bucket>/studio/<job_id>/`. Existing campaigns are independent. Spot capacity can be interrupted. Studio does not automatically resubmit jobs.
-- **GPU VM · SSH tunnel** connects to an existing CUDA machine running the same Studio version. Run `graphic studio --host 127.0.0.1 --port 8765` from the checkout on the VM. On your desktop, use the commands below in separate terminals. Replace `INSTANCE` and `ZONE` with the Compute Engine VM name and zone. Keep the tunnel open. The desktop records the prediction before sending the design to the VM. The VM can run PIC without model weights.
+- **GPU VM · SSH tunnel** connects to an existing CUDA machine running the same Studio version. Run `graphic studio --host 127.0.0.1 --port 8765` on the VM. On your desktop, use the commands below in separate terminals. Replace `INSTANCE` and `ZONE` with the Compute Engine VM name and zone. Keep the tunnel open. The desktop records the prediction before sending the design to the VM. The VM can run PIC without model weights.
 
 ```bash
 gcloud compute ssh INSTANCE --zone ZONE -- -N -L 127.0.0.1:18765:127.0.0.1:8765

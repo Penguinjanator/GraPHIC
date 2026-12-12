@@ -8,10 +8,30 @@ import zipfile
 import numpy as np
 import pytest
 
-from cft_revival.studio import models, retrain, server, validation
+from cft_revival.studio import models, paths, retrain, server, validation
+
+
+def test_studio_storage_paths(tmp_path, monkeypatch):
+    monkeypatch.delenv("GRAPHIC_HOME", raising=False)
+    monkeypatch.delenv("GRAPHIC_STUDIO_DATA", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    support = tmp_path / "site-packages/cft_revival/_studio_support"
+    (support / "MDO").mkdir(parents=True)
+    monkeypatch.setattr(paths, "_SUPPORT", support)
+    assert paths.repo_root() == support
+    assert models.model_root(support) == tmp_path / ".graphic"
+    assert validation.data_dir(support) == tmp_path / ".graphic/studio"
+    assert paths.output_root(tmp_path) == tmp_path / "out"
+    monkeypatch.setenv("GRAPHIC_HOME", str(tmp_path / "custom"))
+    assert models.model_root(support) == (tmp_path / "custom").resolve()
+    assert validation.data_dir(support) == (tmp_path / "custom/studio").resolve()
+    monkeypatch.setenv("GRAPHIC_STUDIO_DATA", str(tmp_path / "runs"))
+    assert validation.data_dir(support) == tmp_path / "runs"
 
 
 def test_download_verify_before_install(tmp_path, monkeypatch):
+    monkeypatch.delenv("GRAPHIC_HOME", raising=False)
     loader = tmp_path / "surrogate-models/graphic_foundation_loader.py"
     loader.parent.mkdir()
     loader.touch()

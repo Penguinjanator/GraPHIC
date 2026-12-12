@@ -1,8 +1,9 @@
 """Local-first HTTP + SSE backend for ``graphic studio``.
 
 The server uses ``http.server.ThreadingHTTPServer``. For CFT/HEMPT inference,
-install ``.[studio]`` from the full repository and run ``graphic models download``
-before starting Studio. See HOW_TO_USE.md for the validation workflow.
+run ``python -m pip install --upgrade "graphic-pic[studio]"`` followed by
+``graphic models download`` before starting Studio. See HOW_TO_USE.md for the
+validation workflow.
 
 Endpoints:
   GET  /                         Studio workbench or backend status page
@@ -43,12 +44,13 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
+from cft_revival._version import __version__ as ENGINE_VERSION
+
+from . import models, paths, validation
 from .planning import plan_run, rate_key
-from . import models, validation
 
 # --------------------------------------------------------------------------- Constants & Repo Paths
 
-ENGINE_VERSION = "1.1.0"
 CHAMPION_PRESET_IDS = (
     "cv2_v3p_05",
     "cv2_26d_s2_163",
@@ -58,7 +60,7 @@ CHAMPION_PRESET_IDS = (
 
 _THIS_FILE = Path(__file__).resolve()
 _MODERN_SRC = _THIS_FILE.parents[2]
-_REPO_ROOT = _THIS_FILE.parents[4] if len(_THIS_FILE.parents) > 4 else Path.cwd()
+_REPO_ROOT = paths.repo_root()
 
 # Verified real champion parameter dicts (exact copies of Clean v2 H100 PIC runs)
 _BUNDLED_CHAMPIONS: dict[str, dict[str, Any]] = {
@@ -1300,7 +1302,7 @@ class StudioEngine:
         presets: list[dict[str, Any]] = []
         for cid in CHAMPION_PRESET_IDS:
             entry = _BUNDLED_CHAMPIONS[cid]
-            disk_path = self.repo_root / entry["disk_relpath"]
+            disk_path = paths.output_root(self.repo_root) / Path(entry["disk_relpath"]).relative_to("out")
             params = dict(entry["params"])
             verified = dict(entry["verified_pic"])
             source = "bundled"
@@ -1363,7 +1365,11 @@ class StudioEngine:
         dc = _load_diagnostics_module()
         if isinstance(payload.get("path"), str) and payload["path"].strip():
             raw_p = Path(payload["path"].strip())
-            target = raw_p if raw_p.is_absolute() else (self.repo_root / raw_p)
+            if raw_p.is_relative_to("out"):
+                target = paths.output_root(self.repo_root) / raw_p.relative_to("out")
+            else:
+                base = Path.cwd() if paths.is_wheel(self.repo_root) else self.repo_root
+                target = base / raw_p
             if not target.exists() and raw_p.exists():
                 target = raw_p
             return dc.diagnose_run(target)

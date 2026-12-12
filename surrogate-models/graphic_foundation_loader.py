@@ -13,7 +13,7 @@ import torch
 _SURR_ROOT = Path(__file__).resolve().parent
 _REPO_ROOT = _SURR_ROOT.parent
 for _p in (_REPO_ROOT, _SURR_ROOT, _REPO_ROOT / "MDO", _REPO_ROOT / "modern" / "src", _REPO_ROOT / "modern"):
-    if str(_p) not in sys.path:
+    if _p.is_dir() and str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
 from common.contracts import SurrogateBatch  # noqa: E402
@@ -172,9 +172,11 @@ def load_v3_ensemble(
     device: str = "cpu",
 ) -> Stage4AV3Ensemble:
     """Load all 5 v3 checkpoints (2x FT + 3x Scratch) + optional P(stable) classifier."""
-    installed = _REPO_ROOT / "out" / "ai-twin-v3"
-    if installed.is_dir() and ft_dir == "out/surrogate_s4a_clean_log10_ft" and scratch_dir == "out/surrogate_s4a_clean_log10_scratch":
-        ft_dir, scratch_dir = installed / Path(ft_dir).name, installed / Path(scratch_dir).name
+    if ft_dir == "out/surrogate_s4a_clean_log10_ft" and scratch_dir == "out/surrogate_s4a_clean_log10_scratch":
+        from cft_revival.studio.models import FT, SCRATCH, model_root
+
+        root = model_root(_REPO_ROOT)
+        ft_dir, scratch_dir = root / FT, root / SCRATCH
         if stability_ckpt == "out/surrogate_s4a_clean_log10_ft/stability_classifier.pt":
             stability_ckpt = ft_dir / "stability_classifier.pt"
     specs = [

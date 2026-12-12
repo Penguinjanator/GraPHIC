@@ -330,16 +330,16 @@ python surrogate-models/scripts/run_shootout.py --dataset out/CAMPAIGN_ID/episod
 
 Use this workflow for completed `cft_hempt_27d` runs with locally available results and 97 × 129 node episodes. The [public AI Twin v3](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) supplies five models and a stability classifier. Supply your own campaign data. The `git_optics` campaign above uses a different design space.
 
-From the repository root, replace `PATH_TO_CAMPAIGN` with the directory containing both `results/` and `episodes/`. Port 8766 keeps Studio separate from the MDO viewer on 8765.
+Install the 1.2.0 wheel without cloning the repository, or keep your existing editable Studio installation. Replace `PATH_TO_CAMPAIGN` with the directory containing both `results/` and `episodes/`. Port 8766 keeps Studio separate from the MDO viewer on 8765.
 
 ```bash
-python -m pip install -e ".[studio]"
+python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
 graphic models download
 graphic models compare --campaign "PATH_TO_CAMPAIGN"
 graphic studio --port 8766 --open
 ```
 
-Open **Validation** and choose an **Archive** entry. The importer pairs `results/<design_id>.json` with `episodes/episode_<design_id>.npz`. It checks for successful full-duration runs (at least 9.99 µs), matching global parameters, grid shape and magnetic field. The model predicts from the recorded design and Studio compares with the saved metrics and field maps.
+Open **Validation** and choose an **Archive** entry. Studio stores imported reports under `~/.graphic/studio/runs` for the wheel or `out/studio/runs` for an editable checkout. Use the same `GRAPHIC_HOME` and `GRAPHIC_STUDIO_DATA` settings for import and launch if you override the defaults. The importer pairs `results/<design_id>.json` with `episodes/episode_<design_id>.npz`. It checks for successful full-duration runs (at least 9.99 µs), matching global parameters, grid shape and magnetic field. The model predicts from the recorded design and Studio compares with the saved metrics and field maps.
 
 Archive scores are retrospective and remain separate from new Studio runs. Importing a campaign does not launch PIC or add examples to the training pool. See the [Studio guide](../HOW_TO_USE.md#ai-twin-and-pic-validation) for new runs and fine-tuning.
 

@@ -28,12 +28,14 @@ python -m pytest modern/tests/pic2d -q
 
 ## Studio and the AI Twin
 
-Use the full checkout, including the sibling `MDO/` and `surrogate-models/` directories. From the repository root, install the Studio dependencies and download the [AI Twin v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3).
+Install the GraPHIC 1.2.0 wheel without cloning the repository, then download the [AI Twin v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). SciPy is a core dependency. The `studio` extra adds PyTorch.
 
 ```bash
-python -m pip install -e ".[studio]"
+python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
 graphic models download
 graphic studio --open
 ```
+
+For editable development, replace the wheel command with `python -m pip install -e ".[studio]"` from the repository root. The default data directory is `~/.graphic` for the wheel and `out/` for editable installs. Set `GRAPHIC_HOME` to change it.
 
 The 159 MiB archive contains five CFT/HEMPT models, normalization statistics and the stability classifier. See the [first-run guide](../HOW_TO_USE.md#ai-twin-and-pic-validation) to check inference and compare it with PIC. The [model guide](../surrogate-models/README.md#ai-twin-v3) covers local fine-tuning.

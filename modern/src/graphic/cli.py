@@ -14,6 +14,7 @@ Entrypoints:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import platform
 import sys
@@ -44,7 +45,8 @@ def _cmd_info(args: argparse.Namespace) -> int:
     try:
         import warp as wp
 
-        wp.init()
+        with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
+            wp.init()
         warp_version = getattr(wp, "__version__", "unknown")
         devices = [str(d) for d in wp.get_devices()]
     except Exception as exc:
@@ -322,8 +324,9 @@ def _cmd_diagnose(args: argparse.Namespace) -> int:
 
 def _cmd_models(args: argparse.Namespace) -> int:
     from cft_revival.studio import models
+    from cft_revival.studio.paths import repo_root
 
-    root = Path(models.__file__).resolve().parents[4]
+    root = repo_root()
     try:
         if args.action == "download":
             print(f"Verified model bundle at {models.download(root)}")
@@ -389,7 +392,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_diag.set_defaults(func=_cmd_diagnose)
 
     setup = (
-        'From the GraPHIC checkout, run python -m pip install -e ".[studio]", '
+        'If PyTorch is missing, run python -m pip install "torch>=2.2", '
         'then graphic models download and graphic studio --open.'
     )
     models = sub.add_parser(
@@ -400,7 +403,8 @@ def build_parser() -> argparse.ArgumentParser:
         "download",
         help="Install or verify the public v3 bundle (159 MiB).",
         description="Verify the GitHub archive by SHA-256 and install five models, normalization "
-        "statistics and a stability classifier under out/ai-twin-v3. Restart Studio after installation.",
+        "statistics and a stability classifier in GRAPHIC_HOME (default ~/.graphic for a wheel, "
+        "out for a checkout). Restart Studio after installation.",
     )
     compare = actions.add_parser(
         "compare",
@@ -416,7 +420,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Use at least three distinct CFT designs. Review holdout loss in the candidate's "
         "report.json before using graphic studio --model-dir PATH.",
     )
-    train.add_argument("--dataset", type=Path, help="CFT episode directory (default out/studio/episodes).")
+    train.add_argument("--dataset", type=Path, help="CFT episode directory (defaults to the Studio episodes folder).")
     train.add_argument("--epochs", type=int, default=1, help="Passes over training data (default 1).")
     train.add_argument("--device", choices=("cpu", "cuda"), default="cpu", help="Local device (default cpu).")
     models.set_defaults(func=_cmd_models)

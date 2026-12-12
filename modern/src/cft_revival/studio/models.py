@@ -10,6 +10,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from .paths import output_root
+
 TAG = "ai-twin-v3"
 ARCHIVE = "graphic-ai-twin-v3.zip"
 URL = f"https://github.com/terrorproforma/GraPHIC/releases/download/{TAG}/{ARCHIVE}"
@@ -29,8 +31,8 @@ FILES = tuple(
 
 
 def model_root(repo: Path) -> Path:
-    download = repo / "out" / TAG
-    return download if download.is_dir() else repo / "out"
+    download = output_root(repo) / TAG
+    return download if download.is_dir() else output_root(repo)
 
 
 def digest(path: Path) -> str:
@@ -44,9 +46,9 @@ def digest(path: Path) -> str:
 def download(repo: Path) -> Path:
     if not (repo / "surrogate-models/graphic_foundation_loader.py").is_file():
         raise ValueError(
-            "Install the GraPHIC repository in editable mode with the studio extra first."
+            "Studio helpers are missing. Reinstall graphic-pic[studio] from PyPI or the repository root."
         )
-    dest = repo / "out" / TAG
+    dest = output_root(repo) / TAG
     if dest.exists():
         record = dest / "checksums.json"
         if record.is_file():

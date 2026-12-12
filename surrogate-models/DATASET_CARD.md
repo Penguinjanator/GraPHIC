@@ -30,7 +30,7 @@ The original corpus contains **1,926 steady-state 2D PIC-MCC episodes** with 10�
 
 ## Original corpus tensor schema
 
-These shapes describe the original training and evaluation data. Pass all 27 design parameters to `predict_from_params`. The design builder encodes the magnet offsets and tilt angles in the field grid, so the global vector contains just 17 values. Studio saves new qualified episodes on their native PIC grid, typically 49 × 65 nodes. Those files also carry `design_id` and `params_json`. Fine-tuning evaluates field predictions at matching measured nodes.
+These shapes describe the original training and evaluation data. For a custom design, pass all 27 parameters in the `params` mapping to `StudioEngine.predict`. The design builder encodes the magnet offsets and tilt angles in the field grid, so the global vector contains just 17 values. Studio saves new qualified episodes on their native PIC grid, typically 49 × 65 nodes. Those files also carry `design_id` and `params_json`. Fine-tuning evaluates field predictions at matching measured nodes.
 
 | Key | Shape | Dtype | Description |
 | :--- | :--- | :--- | :--- |
@@ -57,34 +57,32 @@ The numbers above describe the original evaluation. Studio reports mean absolute
 
 ## Quickstart Python Usage
 
-Start in the GraPHIC repository root with a fresh Python environment. The following example runs on CPU without starting a Studio server or a PIC simulation.
+Install the GraPHIC 1.2.0 wheel and download the models in a fresh Python environment. This example needs no checkout, web server or PIC simulation. The `studio` extra adds PyTorch. SciPy ships with the core package.
 
 ```bash
-python -m pip install -e ".[studio]"
+python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
 graphic models download
 ```
 
-```python
-import sys
-from cft_revival.studio import StudioEngine
+The wheel installs the models in `~/.graphic/ai-twin-v3/` by default. Editable source installs use `out/ai-twin-v3/`. To choose another data root, set `GRAPHIC_HOME` for both the download and the Python process.
 
-sys.path.insert(0, "surrogate-models")
-from graphic_foundation_loader import load_v3_ensemble
+```python
+from graphic.studio import StudioEngine
 
 studio = StudioEngine()
 try:
-    preset = next(p for p in studio.get_presets() if p["design_id"] == "cv2_v3p_05")
-    params = dict(preset["params"])
+    design = "cv2_v3p_05"
+    result = studio.predict({"preset_id": design, "return_fields": False})
+    preset = next(p for p in studio.get_presets() if p["design_id"] == design)
+    thrust = result["predictions"]["thrust_mn"]
+    spread = result["uncertainty"]["thrust_std_mn"]
+    print(f"Twin thrust {thrust:.2f} ± {spread:.2f} mN")
+    print(f"Reference PIC thrust {preset['verified_pic']['thrust_mn']:.2f} mN")
 finally:
     studio.shutdown()
-
-ensemble = load_v3_ensemble(device="cpu")
-result = ensemble.predict_from_params([params])[0]
-print(f"Twin thrust {result['thrust_mn']:.2f} ± {result['thrust_std_mn']:.2f} mN")
-print(f"Reference PIC thrust {preset['verified_pic']['thrust_mn']:.2f} mN")
 ```
 
-For the unmodified preset, expect approximately **6.63 ± 0.38 mN** from v3 and **12.01 mN** from the reference PIC run. If you edit `params`, the saved reference still describes the original preset. Use **Run PIC** in Studio to validate the edited design.
+For the unmodified preset, expect approximately **6.63 ± 0.38 mN** from v3 and **12.01 mN** from the reference PIC run. To predict an edited design, copy `preset["params"]`, change the desired values and call `studio.predict({"params": params})` before shutdown. The saved reference still describes the original preset. Use **Run PIC** in Studio to validate an edited design.
 
 ## Citation
 ```bibtex

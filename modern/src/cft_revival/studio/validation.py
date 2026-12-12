@@ -13,6 +13,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .paths import output_root
+
 METRICS = {
     "thrust_mn": "thrust_std_mn",
     "anode_isp_s": "anode_isp_std_s",
@@ -30,7 +32,7 @@ def design_id(params):
 
 
 def data_dir(repo):
-    return Path(os.environ.get("GRAPHIC_STUDIO_DATA", repo / "out/studio"))
+    return Path(os.environ.get("GRAPHIC_STUDIO_DATA", output_root(repo) / "studio"))
 
 
 def convergence(points):

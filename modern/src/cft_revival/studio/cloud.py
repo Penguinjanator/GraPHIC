@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .paths import is_wheel
 from .planning import integer
 
 REGION = "us-central1"
@@ -19,7 +20,7 @@ REGION = "us-central1"
 def _launcher(root: Path):
     mdo = root / "MDO"
     if not (mdo / "gcp/campaign_launcher.py").is_file():
-        raise RuntimeError("Vertex needs the GraPHIC repository with MDO/gcp")
+        raise RuntimeError("Missing the Vertex launcher. Reinstall graphic-pic or use a full checkout.")
     if str(mdo) not in sys.path:
         sys.path.insert(0, str(mdo))
     from gcp import campaign_launcher
@@ -159,16 +160,34 @@ def _bundle(root: Path, destination: Path, job) -> None:
     """Exclude model checkpoints, local results, credentials and unrelated scripts."""
     request = destination.parent / "request.json"
     request.write_text(json.dumps({"job_id": job.job_id, **_inputs(job)}, allow_nan=False))
+    # The worker always runs a source layout, even when the client is installed
+    # from a wheel. Keep the inference helpers off the remote solver host.
+    solver = root / "modern/src/cft_revival"
+    tables = root / "modern/spec/pic2d"
+    if is_wheel(root):
+        solver = Path(__file__).resolve().parents[1]
+        tables = solver / "pic2d/spec_data"
+    sources = {
+        "modern/src/cft_revival": solver,
+        "modern/spec/pic2d": tables,
+        "MDO/core": root / "MDO/core",
+        "MDO/problems": root / "MDO/problems",
+    }
     with tarfile.open(destination, "w:gz", compresslevel=3) as archive:
         archive.add(request, "request.json")
-        for folder in ("modern/src/cft_revival", "modern/spec/pic2d", "MDO/core", "MDO/problems"):
-            for path in (root / folder).rglob("*"):
+        for folder, source in sources.items():
+            if not source.is_dir():
+                raise FileNotFoundError(f"Missing Vertex solver resources: {source}")
+            for path in source.rglob("*"):
+                relative = path.relative_to(source)
+                if "_studio_support" in relative.parts or "spec_data" in relative.parts:
+                    continue
                 if (
                     path.is_file()
                     and not path.is_symlink()
                     and path.suffix in (".py", ".cu", ".json", ".sha256")
                 ):
-                    archive.add(path, str(path.relative_to(root)))
+                    archive.add(path, (Path(folder) / relative).as_posix())
 
 
 def run_vertex(job, root: Path) -> None:

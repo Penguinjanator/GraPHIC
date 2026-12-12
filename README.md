@@ -12,15 +12,15 @@
 
 Predict a CFT/HEMPT design locally, then compare the prediction with a kinetic PIC simulation. The [AI Twin v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) includes five trained models, their normalization statistics and a separate stability classifier. The 159 MiB download excludes training episodes.
 
-Start in a fresh Python environment. If you already have a current checkout, run the last three commands from its root.
+Install the [GraPHIC 1.2.0 wheel](https://github.com/terrorproforma/GraPHIC/releases/tag/v1.2.0) in a fresh Python 3.10+ environment. No clone or cloud account is required.
 
 ```bash
-git clone https://github.com/terrorproforma/GraPHIC.git
-cd GraPHIC
-python -m pip install -e ".[studio]"
+python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
 graphic models download
 graphic studio --open
 ```
+
+The wheel stores weights under `~/.graphic/ai-twin-v3` and run history under `~/.graphic/studio`. Set `GRAPHIC_HOME` before downloading to use another location. For development, replace the install command with `python -m pip install -e ".[studio]"` from the repository root. Editable installs default to `out/`.
 
 Open [Studio](http://127.0.0.1:8765/), choose a design and edit a parameter. The Twin runs locally on CPU, Apple MPS with CPU, or CUDA. **Run PIC** saves the design and prediction before the solver starts. **Validation** shows field maps, residuals and convergence. Qualifying runs also show performance errors and supply local training episodes. Cloud GPU runs are optional and billable.
 
@@ -28,7 +28,7 @@ Open [Studio](http://127.0.0.1:8765/), choose a design and edit a parameter. The
 
 ### Core simulator from PyPI
 
-The simulator CLI can run benchmarks without a checkout. This example uses CPU. On an NVIDIA GPU, replace `--device cpu` with `--device cuda`. For the AI Twin, use the source installation above.
+The simulator CLI can run benchmarks without a checkout. This example uses CPU. On an NVIDIA GPU, replace `--device cpu` with `--device cuda`. For the AI Twin, use the Studio installation above.
 
 ```bash
 python -m pip install graphic-pic
