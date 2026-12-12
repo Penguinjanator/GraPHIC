@@ -1,0 +1,56 @@
+name: Publish verified GraPHIC release to PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version of the existing GitHub release, without the v prefix'
+        required: true
+        type: string
+      wheel_sha256:
+        description: 'SHA-256 of the locally tested universal wheel'
+        required: true
+        type: string
+      sdist_sha256:
+        description: 'SHA-256 of the locally tested source archive'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: pypi-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'terrorproforma/GraPHIC' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/graphic-pic/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the public release and verify both files against local checksums
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          WHEEL_SHA: ${{ inputs.wheel_sha256 }}
+          SDIST_SHA: ${{ inputs.sdist_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$WHEEL_SHA" =~ ^[a-f0-9]{64}$ && "$SDIST_SHA" =~ ^[a-f0-9]{64}$ ]]
+          mkdir dist
+          cd dist
+          wheel="graphic_pic-§{VERSION}-py3-none-any.whl"
+          sdist="graphic_pic-§{VERSION}.tar.gz"
+          for file in "$wheel" "$sdist"; do
+            curl --fail --silent --show-error --location --proto '=https' --retry 3 \
+              "https://github.com/§{GITHUB_REPOSITORY}/releases/download/v§{VERSION}/$file" -o "$file"
+          done
+          printf '%s  %s\n' "$WHEEL_SHA" "$wheel" "$SDIST_SHA" "$sdist" | sha256sum --check -
+      - name: Publish with PyPI Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
