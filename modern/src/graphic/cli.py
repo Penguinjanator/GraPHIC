@@ -4,6 +4,8 @@ Entrypoints:
     graphic info
     graphic list
     graphic run <preset> [--quick] [--device cuda|cpu] [--steps N] [--output-json PATH]
+    graphic models download
+    graphic models retrain
     graphic diagnose <path> [--json] [--output-json PATH]
     graphic studio [--host 127.0.0.1] [--port 8765] [--open]
 """
@@ -317,6 +319,25 @@ def _cmd_diagnose(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_models(args: argparse.Namespace) -> int:
+    from cft_revival.studio import models
+
+    root = Path(models.__file__).resolve().parents[4]
+    try:
+        if args.action == "download":
+            print(f"Verified model bundle at {models.download(root)}")
+        elif args.action == "compare":
+            from cft_revival.studio.validation import compare_campaign
+            print(f"Imported {compare_campaign(root, args.campaign)} retrospective comparisons")
+        else:
+            from cft_revival.studio.retrain import retrain
+            print(f"Candidate saved at {retrain(root, args.dataset, args.epochs, args.device)}")
+        return 0
+    except (OSError, ValueError, ImportError, RuntimeError) as exc:
+        print(f"Models: {exc}", file=sys.stderr)
+        return 1
+
+
 def _cmd_studio(args: argparse.Namespace) -> int:
     from cft_revival.studio.server import run_studio_server
 
@@ -325,6 +346,8 @@ def _cmd_studio(args: argparse.Namespace) -> int:
             host=str(args.host),
             port=int(args.port),
             open_browser=bool(args.open),
+            gpu_port=args.gpu_port,
+            model_dir=args.model_dir,
         )
     )
 
@@ -364,6 +387,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_diag.add_argument("--output-json", type=str, default=None, help="Also save JSON report to file.")
     p_diag.set_defaults(func=_cmd_diagnose)
 
+    models = sub.add_parser("models", help="Install or fine-tune the Studio AI Twin.")
+    actions = models.add_subparsers(dest="action", required=True)
+    actions.add_parser("download", help="Install the SHA-256 verified public v3 bundle.")
+    compare = actions.add_parser("compare", help="Import retrospective CFT comparisons.")
+    compare.add_argument("--campaign", type=Path, required=True)
+    train = actions.add_parser("retrain", help="Fine-tune a separate five-model candidate.")
+    train.add_argument("--dataset", type=Path, help="Default: out/studio/episodes")
+    train.add_argument("--epochs", type=int, default=1)
+    train.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    models.set_defaults(func=_cmd_models)
+
     p_studio = sub.add_parser(
         "studio",
         help="Launch the local-first GraPHIC Studio HTTP + SSE backend server.",
@@ -371,6 +405,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_studio.add_argument("--host", type=str, default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
     p_studio.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765).")
     p_studio.add_argument("--open", action="store_true", help="Open the Studio URL in the default browser.")
+    p_studio.add_argument("--gpu-port", type=int, help="Local SSH-forwarded port of a CUDA Studio server.")
+    p_studio.add_argument("--model-dir", type=Path, help="Load a separate candidate bundle.")
     p_studio.set_defaults(func=_cmd_studio)
     return parser
 

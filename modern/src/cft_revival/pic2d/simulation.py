@@ -3075,11 +3075,16 @@ class Simulation:
         if self.spatial_neutrals_on:
             self._last_neutral_sample = self.backend.neutral_sample()
 
-    def advance(self, steps: int, *, accumulate_from_step: int | None = None, progress: Any = None) -> StepTally | None:
+    def advance(
+        self, steps: int, *, accumulate_from_step: int | None = None,
+        progress: Any = None, record_final: bool = True,
+    ) -> StepTally | None:
         """Advance ``steps`` cycles on the backend without exporting full particle arrays to the host.
 
         Accumulates diagnostics from ``accumulate_from_step`` on, enforces runtime stability gates, and records
         series entries at ``series_interval_steps`` and at the end of the chunk (identical to :meth:`run`).
+        Set ``record_final=False`` for intermediate telemetry chunks to keep feedback such as
+        cathode continuity on the configured series cadence, independent of frame boundaries.
         Call :meth:`export_state` (or read :attr:`state`) when a full host snapshot or checkpoint is needed.
         """
 
@@ -3101,7 +3106,7 @@ class Simulation:
             step_and_sync_wall_s += time.perf_counter() - t0
             if fresh is not None:
                 tally = fresh
-            record = (step + 1) % config.series_interval_steps == 0 or step + 1 == target
+            record = (step + 1) % config.series_interval_steps == 0 or (record_final and step + 1 == target)
             if record:
                 t1 = time.perf_counter()
                 tally = self.backend.flush() or tally

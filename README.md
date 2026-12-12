@@ -266,12 +266,24 @@ Every volumetric plasma cloud, magnetic flux ribbon, and discrete electrospray i
 
 ---
 
+## GraPHIC Studio and the AI Twin
+
+Download the [five-model AI Twin v3 ensemble](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) for CFT/HEMPT designs. From a cloned checkout, run the following commands.
+
+```bash
+python -m pip install -e ".[studio]"
+graphic models download
+graphic studio --open
+```
+
+Studio saves a prediction before each CFT simulation. Open **Validation** to compare the actual run with the prediction, inspect residual maps and review the convergence checks. Qualified runs are saved locally for optional fine-tuning. See the [Studio guide](HOW_TO_USE.md#ai-twin-and-pic-validation).
+
 ## Quickstart
 
 ```bash
 git clone https://github.com/terrorproforma/GraPHIC.git
 cd GraPHIC
-pip install -e "modern[gpu,numerics,test]"
+python -m pip install -e ".[viz,test]"
 ```
 
 Run automated verification suites (**`1,448` automated CPU & CUDA tests**):

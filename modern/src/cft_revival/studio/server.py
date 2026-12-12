@@ -10,7 +10,8 @@ Endpoints:
   GET  /api/presets              Verified champion thruster designs (disk + bundled fallback)
   POST /api/predict              Stage 4A v3 5-model ensemble + P(stable) + 2D fields + pre-PIC audit
   POST /api/diagnose             Autonomous physics diagnostic copilot (``diagnose_run``)
-  POST /api/sim/start            Launch real quick PIC simulation in background worker thread
+  POST /api/sim/plan             Preview physical duration, step count and wall time
+  POST /api/sim/start            Dispatch local, tunneled CUDA or Vertex AI PIC
   GET  /api/sim/stream?job_id=.. Server-Sent Events (SSE) live telemetry + 2D field snapshots
   POST /api/sim/stop             Cancel a running simulation job
 """
@@ -24,6 +25,7 @@ import importlib.util
 import json
 import math
 import platform
+import statistics
 import sys
 import threading
 import time
@@ -36,6 +38,9 @@ from typing import Any, Mapping
 from urllib.parse import parse_qs, urlparse
 
 import numpy as np
+
+from .planning import plan_run, rate_key
+from . import models, validation
 
 # --------------------------------------------------------------------------- Constants & Repo Paths
 
@@ -347,10 +352,12 @@ def _downsample_2d(arr: np.ndarray, stride: int = 3, ndigits: int = 2) -> list[l
 class _SurrogateService:
     """Lazy-loaded Stage 4A v3 5-model ensemble + calibrated P(stable) guard."""
 
-    def __init__(self, repo_root: Path) -> None:
+    def __init__(self, repo_root: Path, model_dir: Path | None = None) -> None:
         self.repo_root = repo_root
-        self.ft_dir = repo_root / "out" / "surrogate_s4a_clean_log10_ft"
-        self.scratch_dir = repo_root / "out" / "surrogate_s4a_clean_log10_scratch"
+        root = Path(model_dir).resolve() if model_dir else models.model_root(repo_root)
+        self.bundle = root.name if model_dir or root.name == models.TAG else "local-v3"
+        self.ft_dir = root / models.FT
+        self.scratch_dir = root / models.SCRATCH
         self.stability_ckpt_path = self.ft_dir / "stability_classifier.pt"
         self._lock = threading.Lock()
         self._loaded = False
@@ -409,7 +416,7 @@ class _SurrogateService:
 
             surr_root = self.repo_root / "surrogate-models"
             mdo_root = self.repo_root / "MDO"
-            for p in (surr_root, mdo_root):
+            for p in (surr_root, mdo_root, self.repo_root):
                 if str(p) not in sys.path:
                     sys.path.insert(0, str(p))
 
@@ -418,8 +425,9 @@ class _SurrogateService:
                 _derive_analytical,
                 load_v3_ensemble,
             )
-            from scripts.build_stage4a_full_plan import _build_single_input  # type: ignore[import-not-found]
-            from scripts.train_stability_classifier import (  # type: ignore[import-not-found]
+            # Both surrogate-models and MDO define a top-level scripts package.
+            from MDO.scripts.build_stage4a_full_plan import _build_single_input  # type: ignore[import-not-found]
+            from MDO.scripts.train_stability_classifier import (  # type: ignore[import-not-found]
                 extract_stability_features,
                 predict_stability,
             )
@@ -605,6 +613,7 @@ class _SurrogateService:
 
         return {
             "model": "stage4a_v3_5model_ensemble",
+            "bundle": self.bundle,
             "device": self._device_label,
             "n_members": len(self._prepared_members),
             "latency_ms": latency_ms,
@@ -632,7 +641,12 @@ class _SimJob:
         quick: bool,
         params: Mapping[str, Any] | None = None,
         ring_capacity: int = 256,
+        dt_ps: float | None = None,
     ) -> None:
+        self.dt_ps = dt_ps
+        self.phase = "Initializing solver"
+        self.remote_id = ""
+        self.plan: dict[str, Any] = {}
         self.job_id = job_id
         self.preset = preset
         self.device = device
@@ -649,6 +663,8 @@ class _SimJob:
         self._ring: collections.deque[tuple[int, dict[str, Any]]] = collections.deque(maxlen=ring_capacity)
         self._seq = 0
         self._done = False
+        self.on_finish = None
+        self.validation_error = None
         self._thread: threading.Thread | None = None
 
     def publish_frame(self, frame: dict[str, Any]) -> None:
@@ -659,6 +675,11 @@ class _SimJob:
             self._cond.notify_all()
 
     def mark_finished(self, status: str, error: str | None = None) -> None:
+        if self.on_finish:
+            try:
+                self.on_finish(self, status)
+            except Exception as exc:
+                self.validation_error = f"Validation could not be saved: {exc}"
         with self._cond:
             self.status = status
             self.error = error
@@ -679,6 +700,7 @@ def _build_cft_hempt_studio_sim(
     quick: bool,
     use_cuda: bool,
     repo_root: Path,
+    dt_ps: float | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """Build a real 27D CFT/HEMPT PIC2DSimulation directly from Studio's active thruster geometry."""
     mdo_dir = repo_root / "MDO"
@@ -753,7 +775,7 @@ def _build_cft_hempt_studio_sim(
         wall_profile_rz_m=layout.wall_profile_rz_m,
     )
     grid = Grid2D(geom, radial_cells=layout.radial_cells, axial_cells=layout.axial_cells)
-    _, b_r, b_z = build_cft_hempt_magnetic_field(grid.r_m, grid.z_m, layout)
+    psi, b_r, b_z = build_cft_hempt_magnetic_field(grid.r_m, grid.z_m, layout)
     field_map = MagneticFieldMap(
         grid=grid,
         b_r_t=b_r,
@@ -767,7 +789,7 @@ def _build_cft_hempt_studio_sim(
 
     v_e_char = math.sqrt(2.0 * ELEMENTARY_CHARGE_C * (v_anode + 50.0) / ELECTRON_MASS_KG)
     dx_min = min(float(grid.dr_m), float(grid.dz_m))
-    dt_s = min(1.0e-11, max(5.0e-12, 0.25 * dx_min / v_e_char))
+    dt_s = dt_ps * 1e-12 if dt_ps is not None else min(1.0e-11, max(5.0e-12, 0.25 * dx_min / v_e_char))
 
     vol_ch = analytic_channel_volume_m3(
         ChannelGeometry(
@@ -907,9 +929,9 @@ def _build_cft_hempt_studio_sim(
             max_particle_courant=2.5,
             max_collision_probability=0.95,
         ),
-        series_interval_steps=5,
+        series_interval_steps=250 if neutrals_spatial else 5,
         runtime_stability_check_steps=1000,
-        device_sync_steps=5,
+        device_sync_steps=50 if neutrals_spatial else 5,
         ion_subcycle=ion_subcycle,
         moment_sample_interval=5,
     )
@@ -927,6 +949,7 @@ def _build_cft_hempt_studio_sim(
 
     z_max_m = float(layout.z_exit_m + layout.plume_length_m)
     meta = {
+        "layout": layout, "psi": psi, "params": norm, "field_map": field_map,
         "solver_model": "cft_hempt_27d",
         "backend": backend,
         "z_exit_m": float(layout.z_exit_m),
@@ -971,30 +994,17 @@ def _run_pic_job_worker(job: _SimJob) -> None:
             warp_available = False
             cuda_available = False
 
-        use_cuda = job.device == "cuda" and cuda_available
-        use_spt100 = job.preset.lower() == "spt100"
-
-        sim = None
-        meta: dict[str, Any] = {}
-        if not use_spt100:
-            try:
-                # Merge active job.params on top of chosen champion preset (if preset matches one)
-                merged_params: dict[str, Any] = {}
-                if job.preset in _BUNDLED_CHAMPIONS:
-                    merged_params.update(_BUNDLED_CHAMPIONS[job.preset]["params"])
-                if job.params:
-                    merged_params.update(job.params)
-                sim, meta = _build_cft_hempt_studio_sim(
-                    merged_params,
-                    quick=job.quick,
-                    use_cuda=use_cuda,
-                    repo_root=_REPO_ROOT,
-                )
-            except Exception:
-                # Graceful fallback to SPT-100 reference only if MDO/cft_hempt is unavailable
-                use_spt100 = True
-
-        if use_spt100 or sim is None:
+        use_cuda = job.device == "cuda"
+        if use_cuda and not cuda_available:
+            raise RuntimeError("CUDA requested but NVIDIA Warp cannot see a CUDA device")
+        if job.preset.lower() != "spt100":
+            merged_params = dict(_BUNDLED_CHAMPIONS.get(job.preset, {}).get("params", {}))
+            merged_params.update(job.params)
+            sim, meta = _build_cft_hempt_studio_sim(
+                merged_params, quick=job.quick, use_cuda=use_cuda,
+                repo_root=_REPO_ROOT, dt_ps=job.dt_ps,
+            )
+        else:
             from cft_revival.pic2d.annular_hall import (
                 SPT100Spec,
                 build_spt100_pic_config,
@@ -1014,6 +1024,7 @@ def _run_pic_job_worker(job: _SimJob) -> None:
             cfg, field_map, _ = build_spt100_pic_config(
                 spec,
                 grid_scale=1.0,
+                dt_s=(job.dt_ps or 10.0) * 1e-12,
                 target_pairs=target_pairs,
                 seed=42,
             )
@@ -1081,11 +1092,25 @@ def _run_pic_job_worker(job: _SimJob) -> None:
         mw = float(cfg.macro_weight)
         e_species = electron_species(mw)
 
+        job.phase = "Advancing PIC"
+        measurements = validation.Measurements(sim, meta, job.total_steps) if solver_model == "cft_hempt_27d" else None
         steps_done = 0
+        samples = collections.deque([(0, time.perf_counter())], maxlen=9)
         while steps_done < job.total_steps and not job.stop_event.is_set():
             chunk = min(job.diag_interval, job.total_steps - steps_done)
-            sim.advance(chunk)
-            steps_done += chunk
+            frame_end = steps_done + chunk
+            if measurements:
+                frame_end = min(frame_end, (steps_done // measurements.interval + 1) * measurements.interval)
+            while steps_done < frame_end and not job.stop_event.is_set():
+                batch = min(250 if use_cuda else 25, frame_end - steps_done)
+                sim.advance(batch, record_final=steps_done + batch == job.total_steps,
+                            accumulate_from_step=measurements.average_from if measurements else None)
+                steps_done += batch
+                # Only the last record is used by Studio and the solver's interval accounting.
+                if len(sim.series) > 512:
+                    del sim.series[:-1]
+            if job.stop_event.is_set():
+                break
 
             st = sim.export_state()
             phi_v = np.asarray(st.phi_v, dtype=np.float64)
@@ -1139,15 +1164,23 @@ def _run_pic_job_worker(job: _SimJob) -> None:
             phi_ds = _downsample_2d(phi_v, stride=stride, ndigits=2)
             ne_ds = _downsample_2d(log10_ne, stride=stride, ndigits=3)
 
+            now = time.perf_counter()
+            samples.append((steps_done, now))
+            first_step, first_time = samples[0]
+            rate = (steps_done - first_step) / max(now - first_time, 1e-9)
             frame = {
                 "job_id": job.job_id,
+                "dt_ps": float(cfg.dt_s) * 1e12,
+                "steps_per_s": rate,
+                "eta_s": (job.total_steps - steps_done) / rate,
+                "actual_us": job.total_steps * float(cfg.dt_s) * 1e6,
                 "preset": job.preset,
                 "solver_model": solver_model,
                 "backend": backend,
                 "step": int(steps_done),
                 "total_steps": int(job.total_steps),
                 "progress": round(steps_done / max(job.total_steps, 1), 4),
-                "t_us": round(float(st.time_s * 1.0e6), 6),
+                "t_us": float(st.time_s * 1.0e6),
                 "T_mN": round(t_mn, 4),
                 "I_a": round(i_a, 4),
                 "phi_p85": round(phi_p85, 2),
@@ -1166,7 +1199,24 @@ def _run_pic_job_worker(job: _SimJob) -> None:
                     "log10_ne": ne_ds,
                 },
             }
+            if measurements:
+                try:
+                    if steps_done % measurements.interval == 0 or steps_done == job.total_steps:
+                        measurements.sample(st)
+                    frame["convergence"] = measurements.check()
+                    if steps_done == job.total_steps:
+                        frame["validation"] = measurements.finish(st, job.quick)
+                        json.dumps(frame["validation"], allow_nan=False)
+                except Exception as exc:
+                    frame.pop("validation", None)
+                    job.validation_error = f"Diagnostics unavailable: {exc}"
+                    measurements = None
+            if job.validation_error:
+                frame["validation_error"] = job.validation_error
             job.publish_frame(frame)
+            if use_cuda and first_step == 0:
+                # The first advance may compile CUDA modules. Exclude it from later rates.
+                samples.popleft()
 
         final_status = "stopped" if job.stop_event.is_set() else "completed"
         job.mark_finished(final_status)
@@ -1180,9 +1230,12 @@ def _run_pic_job_worker(job: _SimJob) -> None:
 class StudioEngine:
     """Shared backend state for GraPHIC Studio endpoints."""
 
-    def __init__(self, repo_root: Path | None = None) -> None:
+    def __init__(self, repo_root: Path | None = None, gpu_port: int | None = None, model_dir: Path | None = None) -> None:
+        self.gpu_port = gpu_port
+        self.rates: dict = {}
         self.repo_root = Path(repo_root).resolve() if repo_root is not None else _REPO_ROOT
-        self.surrogate = _SurrogateService(self.repo_root)
+        self.surrogate = _SurrogateService(self.repo_root, model_dir)
+        self.history = validation.History(validation.data_dir(self.repo_root))
         self._jobs_lock = threading.Lock()
         self._jobs: dict[str, _SimJob] = {}
         self._presets_cache: list[dict[str, Any]] | None = None
@@ -1192,6 +1245,7 @@ class StudioEngine:
         cuda_ok = False
         mps_ok = False
         warp_ok = False
+        pic_cuda = False
         try:
             import torch
 
@@ -1205,7 +1259,8 @@ class StudioEngine:
 
             wp.init()
             warp_ok = True
-            cuda_ok = cuda_ok or bool(wp.is_cuda_available())
+            pic_cuda = bool(wp.is_cuda_available())
+            cuda_ok = cuda_ok or pic_cuda
         except Exception:
             pass
 
@@ -1218,6 +1273,9 @@ class StudioEngine:
             "python_version": platform.python_version(),
             "platform": platform.platform(),
             "cuda_available": cuda_ok,
+            "pic_cuda": pic_cuda,
+            "gpu_port": self.gpu_port,
+            "vertex_configured": (self.repo_root / "MDO/gcp/campaign_launcher.py").is_file(),
             "mps_available": mps_ok,
             "warp_available": warp_ok,
             "torch_available": torch_ok,
@@ -1305,49 +1363,82 @@ class StudioEngine:
             return dc.diagnose_run(payload["run"])
         return dc.diagnose_run(payload)
 
-    def start_sim(self, payload: Mapping[str, Any]) -> dict[str, Any]:
-        params = payload.get("params") if isinstance(payload.get("params"), Mapping) else None
-        raw_preset = payload.get("preset")
-        if raw_preset:
-            preset = str(raw_preset)
-        else:
-            preset = "cft_hempt" if params else "spt100"
-        quick = bool(payload.get("quick", True))
-        device = str(payload.get("device") or "cpu").lower()
-        if device not in ("cpu", "cuda"):
-            device = "cpu"
-        total_steps = int(payload.get("steps") or (60 if quick else 400))
-        total_steps = max(5, min(total_steps, 50000))
-        diag_interval = int(payload.get("diag_interval") or max(5, min(20, total_steps // 4)))
-        diag_interval = max(1, min(diag_interval, total_steps))
-        solver_model = "spt100" if preset.lower() == "spt100" else "cft_hempt_27d"
+    def plan_sim(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        plan = plan_run(payload, self.rates)
+        if plan["device"] == "vertex":
+            from .cloud import vertex_settings
+            plan.update(vertex_settings(self.repo_root, plan["gpu"], payload.get("timeout_min", 60)))
+        return plan
 
+    def start_sim(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        plan = self.plan_sim(payload)
+        if plan["cpu_limit_exceeded"]:
+            raise ValueError("Use a GPU for more than 10,000 steps or shorten the CPU run")
+        device = plan["device"]
+        if device == "tunnel" and not self.gpu_port:
+            raise ValueError("Start local Studio with --gpu-port pointing at the SSH tunnel")
+        params = payload.get("params", {})
+        if not isinstance(params, Mapping):
+            raise TypeError("params must be a JSON object")
+        if plan["solver_model"] == "cft_hempt_27d":
+            params = _normalize_27d_params({**_BUNDLED_CHAMPIONS.get(plan["preset"], {}).get("params", {}), **params})
+            if not all(math.isfinite(v) for v in params.values()):
+                raise ValueError("Design parameters must be finite")
         job_id = uuid.uuid4().hex[:12]
-        job = _SimJob(
-            job_id=job_id,
-            preset=preset,
-            device=device,
-            total_steps=total_steps,
-            diag_interval=diag_interval,
-            quick=quick,
-            params=params,
-        )
-        t = threading.Thread(target=_run_pic_job_worker, args=(job,), name=f"pic-sim-{job_id}", daemon=True)
-        job._thread = t
+        job = _SimJob(job_id, plan["preset"], device, plan["steps"], plan["diag_interval"],
+                      plan["quick"], params=params, dt_ps=plan["dt_ps"])
+        job.plan = plan
+        job._thread = threading.Thread(target=self._dispatch, args=(job,), name=f"pic-sim-{job_id}", daemon=True)
         with self._jobs_lock:
+            if any(j.status == "running" and not j.stop_event.is_set() and j.device == device for j in self._jobs.values()):
+                raise ValueError("A PIC run is already active on this target")
+            finished = [k for k, j in self._jobs.items() if j.status != "running"]
+            for k in finished[:-3]:
+                del self._jobs[k]
             self._jobs[job_id] = job
-        t.start()
-        return {
-            "job_id": job_id,
-            "status": "running",
-            "preset": preset,
-            "solver_model": solver_model,
-            "device": device,
-            "quick": quick,
-            "steps": total_steps,
-            "diag_interval": diag_interval,
-            "stream_url": f"/api/sim/stream?job_id={job_id}",
-        }
+        job._thread.start()
+        return self.job_info(job)
+
+    @staticmethod
+    def job_info(job: _SimJob) -> dict[str, Any]:
+        return {**job.plan, "job_id": job.job_id, "status": "running",
+                "phase": job.phase, "remote_id": job.remote_id, "created_at": job.created_at,
+                "stream_url": f"/api/sim/stream?job_id={job.job_id}"}
+
+    def _dispatch(self, job: _SimJob) -> None:
+        try:
+            if job.plan["solver_model"] == "cft_hempt_27d":
+                job.phase = "Capturing AI Twin"
+                twin, warning = {}, None
+                if self.surrogate.checkpoints_present():
+                    try:
+                        twin = self.surrogate.predict(job.params, field_stride=1)
+                    except Exception as exc:
+                        warning = f"Twin unavailable: {exc}"
+                else:
+                    warning = "Install the Twin with graphic models download and restart Studio."
+                try:
+                    self.history.freeze(job, twin, warning)
+                    job.on_finish = self.history.finish
+                except OSError as exc:
+                    job.validation_error = f"Cannot save run: {exc}"
+                if job.stop_event.is_set():
+                    job.mark_finished("stopped")
+                    return
+            if job.device == "vertex":
+                from .cloud import run_vertex
+                run_vertex(job, self.repo_root)
+            elif job.device == "tunnel":
+                from .cloud import run_tunnel
+                run_tunnel(job, self.gpu_port)
+            else:
+                _run_pic_job_worker(job)
+            if job.status == "completed" and job._ring:
+                # A single final frame can include a one-off kernel compilation.
+                rates = [f["steps_per_s"] for _, f in job._ring]
+                self.rates[rate_key(job.plan)] = statistics.median(rates[1:] or rates)
+        except Exception as exc:
+            job.mark_finished("error", f"{type(exc).__name__}: {exc}")
 
     def get_job(self, job_id: str) -> _SimJob | None:
         with self._jobs_lock:
@@ -1365,6 +1456,9 @@ class StudioEngine:
             jobs = list(self._jobs.values())
         for j in jobs:
             j.stop_event.set()
+        for j in jobs:
+            if j.device in ("vertex", "tunnel") and j._thread and j._thread.is_alive():
+                j._thread.join(timeout=90)
         self.surrogate._pool.shutdown(wait=False)
 
 
@@ -1396,6 +1490,13 @@ class StudioServer(ThreadingHTTPServer):
 
 class _StudioRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except (ConnectionResetError, BrokenPipeError):
+            # Closing or refreshing a tab can also drop an idle keep-alive connection.
+            return
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         # Keep console output clean unless verbose logging is explicitly requested
@@ -1457,6 +1558,27 @@ class _StudioRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/presets":
             self._send_json(HTTPStatus.OK, {"presets": self.engine.get_presets()})
             return
+        if path == "/api/validation":
+            if self.headers.get("Origin") not in (None, "http://" + self.headers.get("Host", "")):
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Use the same Studio origin"})
+                return
+            try:
+                job_id = query.get("job_id", [""])[0]
+                result = self.engine.history.read(job_id) if job_id else {"runs": self.engine.history.list()}
+                self._send_json(HTTPStatus.OK, result)
+            except (ValueError, FileNotFoundError):
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "Run not found"})
+            return
+        if path == "/api/sim/active":
+            origin = self.headers.get("Origin")
+            if origin and origin != "http://" + self.headers.get("Host", ""):
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Use the same Studio origin"})
+                return
+            with self.engine._jobs_lock:
+                active = [{**self.engine.job_info(j), "params": j.params} for j in self.engine._jobs.values()
+                          if j.status == "running"]
+            self._send_json(HTTPStatus.OK, {"jobs": active})
+            return
         if path == "/api/sim/stream":
             job_id = (query.get("job_id") or [""])[0].strip()
             if not job_id:
@@ -1504,6 +1626,36 @@ class _StudioRequestHandler(BaseHTTPRequestHandler):
                 return
             self._send_json(HTTPStatus.OK, report)
             return
+
+        if path == "/api/sim/plan":
+            try:
+                self._send_json(HTTPStatus.OK, self.engine.plan_sim(body))
+            except (ValueError, RuntimeError, ImportError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+
+        target = str(body.get("device")).lower()
+        if path == "/api/sim/stop":
+            existing = self.engine.get_job(str(body.get("job_id") or (query.get("job_id") or [""])[0]).strip())
+            if existing:
+                target = existing.device
+        if path in ("/api/sim/check", "/api/sim/start", "/api/sim/stop") and target in ("vertex", "tunnel"):
+            # Never let another website use local gcloud credentials or a forwarded port.
+            host = self.headers.get("Host", "")
+            origin = self.headers.get("Origin")
+            if (self.client_address[0] != "127.0.0.1" or host.split(":")[0] not in ("127.0.0.1", "localhost")
+                    or (origin and origin != "http://" + host) or self.headers.get("X-Studio-Cloud") != "1"):
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Open Studio on localhost to use cloud GPUs"})
+                return
+            if path == "/api/sim/check":
+                try:
+                    from .cloud import check_connection
+                    result = check_connection(body, self.engine.repo_root, self.engine.gpu_port)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, result)
+                return
 
         if path == "/api/sim/start":
             try:
@@ -1562,10 +1714,18 @@ class _StudioRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
 
-        last_seq = 0
+        last_id = self.headers.get("Last-Event-ID", "")
+        last_seq = int(last_id) if last_id.isdigit() and len(last_id) <= 12 else 0
+        previous = None
         try:
             while True:
-                frames, is_done = job.wait_next_frames(last_seq, timeout_s=10.0)
+                phase = (job.phase, job.remote_id)
+                if previous != phase:
+                    data = json.dumps({"phase": phase[0], "remote_id": phase[1]})
+                    self.wfile.write(f"event: phase\ndata: {data}\n\n".encode())
+                    self.wfile.flush()
+                    previous = phase
+                frames, is_done = job.wait_next_frames(last_seq, timeout_s=2.0)
                 if frames:
                     for seq, frame in frames:
                         msg = (
@@ -1587,6 +1747,7 @@ class _StudioRequestHandler(BaseHTTPRequestHandler):
                         "status": job.status,
                         "error": job.error,
                         "frames_emitted": last_seq,
+                        "validation_error": job.validation_error,
                     }
                     evt = "error" if job.status == "error" else "done"
                     msg = (
@@ -1608,9 +1769,11 @@ def create_studio_server(
     port: int = 8765,
     *,
     repo_root: Path | None = None,
+    gpu_port: int | None = None,
+    model_dir: Path | None = None,
 ) -> StudioServer:
     """Create a configured ``StudioServer`` bound to ``(host, port)`` (supports ``port=0``)."""
-    engine = StudioEngine(repo_root=repo_root)
+    engine = StudioEngine(repo_root=repo_root, gpu_port=gpu_port, model_dir=model_dir)
     return StudioServer((host, int(port)), _StudioRequestHandler, engine=engine)
 
 
@@ -1620,9 +1783,11 @@ def run_studio_server(
     *,
     repo_root: Path | None = None,
     open_browser: bool = False,
+    gpu_port: int | None = None,
+    model_dir: Path | None = None,
 ) -> int:
     """Start the local GraPHIC Studio HTTP/SSE server and block until Ctrl+C."""
-    server = create_studio_server(host=host, port=port, repo_root=repo_root)
+    server = create_studio_server(host=host, port=port, repo_root=repo_root, gpu_port=gpu_port, model_dir=model_dir)
     bound_host, bound_port = server.server_address[:2]
     url = f"http://{bound_host}:{bound_port}/"
     print(f"GraPHIC Studio v{ENGINE_VERSION} listening on {url}")

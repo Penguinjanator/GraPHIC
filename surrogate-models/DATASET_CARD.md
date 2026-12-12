@@ -18,7 +18,9 @@ size_categories:
 
 # GraPHIC Clean v2 Stage 4A — Unscaled Kinetic Plasma Thruster Corpus & v3 Surrogates
 
-This release bundles the **1,926 full-duration ($\SI{10}{}$--$\SI{15}{\micro s}$) unscaled 2D-$rz$ PIC-MCC steady-state thruster episodes** across the 27-dimensional multi-voltage ($300$--$700\,\mathrm{V}$) cusped-field / HEMP thruster (CFT/HEMPT) design space alongside the **5-model v3 physics-informed neural operator ensemble** (`U-FNO`, `Transolver`, `Transolver-XL`) and calibrated **`P(stable)` potential-guard classifier**.
+The [AI Twin v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) contains inference weights, normalization statistics and a classifier. Training episodes are separate.
+
+This card describes the **1,926 full-duration ($\SI{10}{}$--$\SI{15}{\micro s}$) unscaled 2D-$rz$ PIC-MCC steady-state thruster episodes** across the 27-dimensional multi-voltage ($300$--$700\,\mathrm{V}$) cusped-field / HEMP thruster (CFT/HEMPT) design space alongside the **5-model v3 physics-informed neural operator ensemble** (`U-FNO`, `Transolver`, `Transolver-XL`) and calibrated **`P(stable)` potential-guard classifier**.
 
 ## Key Physics & Data Guarantees
 - **Zero artificial scaling:** True vacuum permittivity ($\varepsilon_0$) and true xenon ion mass ($m_{\mathrm{Xe}}$) across every simulation.
@@ -51,14 +53,14 @@ This release bundles the **1,926 full-duration ($\SI{10}{}$--$\SI{15}{\micro s}$
 
 ## Quickstart Python Usage
 
+From a source checkout, install `python -m pip install -e ".[studio]"` and run `graphic models download`. Use a complete 27D design as `params_dict`.
+
 ```python
+import sys
+sys.path.insert(0, "surrogate-models")
 from graphic_foundation_loader import load_v3_ensemble
 
-ens = load_v3_ensemble(
-    ft_dir="checkpoints/surrogate_s4a_clean_log10_ft",
-    scratch_dir="checkpoints/surrogate_s4a_clean_log10_scratch",
-    stability_ckpt="checkpoints/stability_classifier.pt",
-)
+ens = load_v3_ensemble()
 result = ens.predict_from_params([params_dict])
 print(result[0])  # exact analytical T, Ia, Isp, eta_a, theta_90, wall_life, phi_p85/Va, P_stable (+ 1-sigma!)
 ```

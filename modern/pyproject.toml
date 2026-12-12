@@ -41,6 +41,7 @@ Repository = "https://github.com/terrorproforma/GraPHIC"
 Documentation = "https://github.com/terrorproforma/GraPHIC/blob/main/HOW_TO_USE.md"
 
 [project.optional-dependencies]
+studio = ["torch>=2.2", "scipy>=1.11"]
 viz = ["matplotlib>=3.8", "scipy>=1.11"]
 test = ["pytest>=8"]
 dev = ["mypy>=1.11", "ruff>=0.6", "pytest>=8"]
@@ -54,6 +55,7 @@ where = ["src"]
 include = ["graphic*", "cft_revival*"]
 
 [tool.setuptools.package-data]
+"cft_revival.studio" = ["studio_ui.html"]
 "cft_revival.pic2d" = ["cuda/*.cu", "spec_data/*.json", "spec_data/*.sha256"]
 
 [tool.pytest.ini_options]

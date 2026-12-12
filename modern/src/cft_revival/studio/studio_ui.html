@@ -67,7 +67,7 @@ sub{font-size:.78em;line-height:0}
 .btn.fix:hover:not(:disabled){background:rgba(90,148,214,.24)}
 .btn svg{fill:currentColor;flex:none}
 .pop-wrap{position:relative;flex:none}
-.pop{position:absolute;top:32px;left:0;z-index:30;width:292px;padding:10px;background:var(--bg2);
+.pop{position:absolute;top:32px;z-index:30;width:354px;padding:14px;background:var(--bg2);max-height:calc(100vh - 58px);overflow:auto;right:0;
   border:1px solid var(--line2);border-radius:3px;box-shadow:0 8px 24px rgba(0,0,0,.45);white-space:normal;
   display:grid;grid-template-columns:auto 1fr;gap:7px 10px;align-items:center}
 .pop label{color:var(--tx2)}
@@ -282,6 +282,46 @@ table.cmp tr:last-child td{border-bottom:0}
   #app{grid-template-columns:268px minmax(0,1fr) 280px}
   .x-mid{display:none}
 }
+#picPop{grid-template-columns:117px minmax(0,1fr);gap:9px 10px}
+#picPop .wide{grid-column:1/-1}
+#picPop .lbl{color:var(--tx2);display:flex;justify-content:space-between;align-items:center}
+#picPop .hint{color:var(--tx2);overflow-wrap:anywhere}
+#picPop .in{height:27px}
+#picPop .plan{display:grid;grid-template-columns:1fr 1fr;background:var(--bgin);border:1px solid var(--line2);border-radius:3px}
+.plan div{padding:9px 10px;color:var(--tx2);font-size:11px;min-width:0}
+.plan div+div{border-left:1px solid var(--line2)}
+.plan output{display:block;color:#c2dfff;font:15px/1.6 var(--mono)}
+#picPop .issue{color:#f0b560}
+#picPop .btn.run{justify-content:center;height:30px}
+#picCfgSum{font-size:11px}
+#runStrip{display:flex;align-items:center;gap:12px;min-width:0;font:11px var(--mono);padding:0 10px;background:#13202c;border-bottom:1px solid #29425a;color:#bcd6ed;white-space:nowrap}
+#runStrip.error{background:#33211f;color:#ffb7ae}
+#runStrip .phase{overflow:hidden;text-overflow:ellipsis;flex:1}
+#runStrip .eta{color:#8fe2ba}
+.center.has-run{grid-template-rows:34px 30px minmax(0,1fr) 22px 190px}
+.center.has-run.deck-min{grid-template-rows:34px 30px minmax(0,1fr) 22px 26px}
+@media(max-width:1260px){.tb{gap:5px}.tb .sel{max-width:190px}.tb .x-mid{display:none}}
+.center{position:relative}
+#reportView{position:absolute;inset:0;background:var(--bg0);z-index:3;padding:12px 16px 20px;overflow:auto}
+.vhead,.vsection,.vactions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.vhead{font:13px var(--mono);min-height:28px}.vhead span{color:var(--tx2);font-size:11px}
+.vsection{border-top:1px solid var(--line2);font-weight:600;margin:14px 0 7px;padding-top:10px;font-size:13px}
+.vsection span{font-weight:400;font-size:11px}
+.vnote{color:var(--tx2);font-size:11px;margin:6px 0;line-height:1.45}
+#reportView .cmp td,#reportView .cmp th{padding:5px 3px;white-space:nowrap}
+#reportView .cmp th,#paneValidation .sec-h,#paneValidation .cmp th{color:var(--tx2)}
+#reportView .cmp tbody tr:hover{background:var(--bg2)}
+.vfields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font:11px var(--mono)}
+.vfields canvas{width:100%;aspect-ratio:1.65;display:block;background:#090c11;margin:6px 0;image-rendering:pixelated;cursor:crosshair}
+.vfields div div{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--tx2)}
+.vfields i{height:5px;flex:1;background:linear-gradient(90deg,#440154,#31688e,#1f9e89,#6ece58,#fde725)}
+.vfields i.res{background:linear-gradient(90deg,#398ee3,#87c9ff,#202935,#ffb177,#ec694d)}
+.vtrace{display:grid;grid-template-columns:90px 1fr 80px;gap:8px;align-items:center;margin:4px 0;color:var(--tx2);font-size:11px}
+.vtrace svg{width:100%;height:42px;background:var(--bgin)}.vtrace span{font:10.5px var(--mono);text-align:right}
+.vactions{justify-content:start;margin-top:8px}
+#paneValidation code{display:block;background:var(--bgin);padding:7px;color:#9bc4f4;user-select:all}
+#historySelect{width:100%;max-width:100%}
+#rightTabs button{font-size:11.5px;padding:0 4px}
 </style>
 </head>
 <body>
@@ -301,7 +341,7 @@ table.cmp tr:last-child td{border-bottom:0}
   <label class="tb-f"><span class="lbl">Design</span><select class="sel" id="presetSel" title="Verified champion presets (GET /api/presets)"></select></label>
   <div class="seg" id="modeSeg" title="Field source shown in the viewport">
     <button type="button" data-mode="twin" class="on">AI Twin v3</button>
-    <button type="button" data-mode="pic">Live PIC SSE</button>
+    <button type="button" data-mode="pic">Live PIC</button>
   </div>
   <div class="tb-sep"></div>
   <button type="button" class="btn run" id="btnRun" title="POST /api/sim/start and stream frames over SSE">
@@ -310,15 +350,23 @@ table.cmp tr:last-child td{border-bottom:0}
     <svg width="9" height="9" viewBox="0 0 9 9"><path d="M0 0h9v9H0z"/></svg>Stop</button>
   <div class="pop-wrap">
     <button type="button" class="btn" id="btnPicCfg" title="PIC run settings" aria-expanded="false">
-      <span class="mono" id="picCfgSum">60 steps · Δ5 · cpu</span>
+      <span class="mono" id="picCfgSum">PIC settings</span>
       <svg width="8" height="5" viewBox="0 0 8 5"><path d="M0 0l4 5 4-5z"/></svg></button>
     <div class="pop" id="picPop" hidden>
-      <label for="simSolver">Solver</label><select class="in" id="simSolver"><option value="cft_hempt">Active 27D CFT/HEMPT</option><option value="spt100">SPT-100 Reference</option></select>
-      <label for="simSteps">Steps</label><input class="in" id="simSteps" type="number" min="5" max="50000" step="5" value="60" />
-      <label for="simInterval">Frame interval</label><input class="in" id="simInterval" type="number" min="1" max="5000" step="1" value="5" />
-      <label for="simDevice">Device</label><select class="in" id="simDevice"><option value="cpu">cpu</option><option value="cuda">cuda</option></select>
-      <label for="simQuick">Quick case</label><span><input id="simQuick" type="checkbox" checked /> <span class="t-dim">400 pairs (off: 4000)</span></span>
-      <div class="hint">Builds and runs your active 27D cut-cell bore, beveled/Halbach Sm<sub>2</sub>Co<sub>17</sub> magnets, ceramic wall (Al<sub>2</sub>O<sub>3</sub>/BN), and V<sub>a</sub> directly in GraPHIC PIC2D, streaming live φ and n<sub>e</sub> fields over SSE (or switch Solver to SPT-100).</div>
+      <div class="wide lbl">PIC run settings <span id="picTarget"></span></div>
+      <label for="simSolver">Solver</label><select class="in" id="simSolver"><option value="cft_hempt">Active 27D CFT/HEMPT</option><option value="spt100">SPT-100 reference</option></select>
+      <label for="simDevice">Compute target</label><select class="in" id="simDevice"><option value="cpu">Local CPU</option><option value="cuda">Local CUDA</option><option value="vertex">GCP · Vertex AI Spot</option><option value="tunnel">GPU VM · SSH tunnel</option></select>
+      <label for="simGpu" data-vertex>Accelerator</label><select class="in" id="simGpu" data-vertex><option value="a100">1 × NVIDIA A100</option><option value="h100">1 × NVIDIA H100</option></select>
+      <label for="simTimeout" data-vertex>Runtime cap (min)</label><input class="in" id="simTimeout" data-vertex type="number" min="1" value="60" />
+      <button class="btn sm" id="checkCloud" type="button">Check access</button><span id="cloudMessage" class="hint" role="status"></span>
+      <label for="simQuick">Quick case</label><span><input id="simQuick" type="checkbox" checked /> <span id="pairCount"></span></span>
+      <div class="wide lbl" style="border-top:1px solid var(--line2);padding-top:10px">Physical time</div>
+      <label for="simDt">Timestep Δt (ps)</label><input class="in" id="simDt" type="number" min="0" step="any" value="8" />
+      <label for="simDuration">Duration (µs)</label><input class="in" id="simDuration" type="number" min="0" step="any" value="0.00048" />
+      <label for="simInterval">Steps per frame</label><input class="in" id="simInterval" type="number" min="1" step="1" placeholder="Auto" />
+      <div class="wide plan"><div>Total steps<output id="simSteps">—</output></div><div><span id="estimateLabel">Est. solver time</span><output id="simEstimate">—</output></div></div>
+      <div class="hint" id="planNote" aria-live="polite"></div>
+      <button class="btn run wide" id="runPlan" type="button">Run PIC</button>
     </div>
   </div>
   <div class="tb-fill"></div>
@@ -338,6 +386,7 @@ table.cmp tr:last-child td{border-bottom:0}
 
 <!-- ════════ CENTER VIEWPORT + TELEMETRY DECK ════════ -->
 <section class="center" id="center" aria-label="Engineering viewport">
+  <section id="reportView" hidden aria-label="Run validation"></section>
   <div class="vtb">
     <div class="seg" id="viewSeg">
       <button type="button" data-view="dual" class="on" title="Upper half φ, lower half log₁₀ nₑ about the thruster axis (1)">Dual<span class="x-wide"> Split</span> φ + n<sub>e</sub></button>
@@ -355,6 +404,10 @@ table.cmp tr:last-child td{border-bottom:0}
     <button type="button" class="tg on" id="tgProbe" title="Crosshair probe; click to pin, Esc to clear"><span>Crosshair<span class="x-wide"> Probe</span></span></button>
     <div class="tb-fill"></div>
     <button type="button" class="btn sm" id="btnFit" title="Fit view (F or double-click)">Fit</button>
+  </div>
+  <div id="runStrip" hidden>
+    <span id="runPhase" class="phase"></span><span id="runStep"></span>
+    <span id="runRate"></span><span id="runElapsed"></span><span id="runEta" class="eta"></span>
   </div>
   <div class="stage" id="stage"><canvas id="cv"></canvas></div>
   <div class="probe" id="probe">
@@ -402,10 +455,17 @@ table.cmp tr:last-child td{border-bottom:0}
 
 <!-- ════════ RIGHT DIAGNOSTICS DOCK ════════ -->
 <aside class="dock right" aria-label="Diagnostics and analysis">
-  <div class="dock-h"><span class="dock-t">Diagnostics</span><span class="dock-m" id="diagTag"></span></div>
+  <div class="dock-h"><span class="dock-t">Diagnostics</span><span class="dock-m" id="diagTag" hidden></span></div>
   <div class="tabs" id="rightTabs" role="tablist">
     <button type="button" data-t="guard" class="on">Pre-PIC Guard</button>
     <button type="button" data-t="run">Run Diagnostics</button>
+    <button type="button" data-t="validation">Validation</button>
+  </div>
+  <div class="dock-b" id="paneValidation" hidden>
+    <div class="sec"><div class="sec-h">Run history</div><div class="sec-b">
+      <select id="historySelect" class="sel" aria-label="Saved run"></select>
+      <div class="vnote" id="historyTime"></div></div></div>
+    <div id="historyInfo"></div>
   </div>
   <div class="dock-b" id="paneGuard"></div>
   <div class="dock-b" id="paneRun" hidden>
@@ -868,6 +928,11 @@ function updateDerived() {
 }
 let fluxTimer = 0;
 function onParamsChanged(predictDelay = 150) {
+  if (!state.pic.running && state.pic.status !== 'idle') {
+    state.picSrc = null; state.pic.status = 'idle'; state.pic.lastFrame = null;
+    state.traces.pic = {x: [], a: [], b: [], c: [], d: []};
+    showRun(); renderScopes();
+  }
   state.layout = resolveLayout(state.params);
   state.loops = buildLoops(state.layout);
   flux.fine = false;
@@ -1265,7 +1330,7 @@ function drawScene() {
   else if (isCad || state.geom) drawGeometry(c, state.layout, T, isCad);
   /* empty / error states */
   if (!isCad && !src) {
-    const msg = state.mode === 'pic' ? 'No PIC frames yet — press Run PIC to stream live fields'
+    const msg = state.mode === 'pic' ? (state.pic.running ? state.pic.phase : state.pic.error || 'No PIC frames yet — press Run PIC to stream live fields')
       : state.predErr ? `AI Twin unavailable — ${state.predErr}` : 'Waiting for the Stage 4A v3 field prediction…';
     label(c, msg.length > 110 ? msg.slice(0, 108) + '…' : msg, Pl.x + Pl.w / 2, Pl.y + Pl.h / 2, 'center', state.predErr && state.mode !== 'pic' ? '#d6a243' : C.tx2);
   }
@@ -1556,6 +1621,7 @@ function describeChanges(ch) {
   }).join(' · ');
 }
 function applyFix(fix) {
+  if (state.pic.running) return log('sim', 'Stop PIC before editing the design', 'w');
   const prev = {params: {...state.params}, base: {...state.base}, presetId: state.presetId};
   if (fix.base && fix.base.params) loadDesign(fix.base.params, fix.base.presetId, fix.base.presetBase);
   for (const [k, v] of Object.entries(fix.patch)) state.params[k] = PBY[k] ? clamp(v, PBY[k].min, PBY[k].max) : v;
@@ -1575,6 +1641,7 @@ function applyFix(fix) {
   onParamsChanged(0); renderGuard();
 }
 function undoFix() {
+  if (state.pic.running) return log('sim', 'Stop PIC before editing the design', 'w');
   const f = state.lastFix;
   if (!f) return;
   state.lastFix = null;
@@ -1608,16 +1675,16 @@ function renderGuard() {
      <div class="kvr"><span>Anode current I<sub>a</sub></span><span>${fx(p.anode_current_a, 3)} ± ${fx(u.anode_current_std_a, 3)} A</span></div>
      <div class="kvr"><span>Wall erosion</span><span>${fx(p.wall_erosion_mm_khr, 4)} ± ${fx(u.wall_erosion_std_mm_khr, 4)} mm/khr</span></div></div></div>`;
   const pre = state.presets.get(state.presetId), vp = pre && pre.verified_pic, nMod = modifiedKeys().length;
-  if (vp) {
+  if (vp && !nMod) {
     const rows = [['Thrust [mN]', p.thrust_mn, u.thrust_std_mn, vp.thrust_mn, 2], ['I<sub>sp</sub> [s]', p.anode_isp_s, u.anode_isp_std_s, vp.anode_isp_s, 0],
       ['η<sub>a</sub> [%]', p.anode_efficiency_pct, u.eta_std_pct, vp.anode_efficiency_pct, 1], ['θ<sub>90</sub> [°]', p.theta_90_deg, u.theta_90_std_deg, vp.theta_90_deg, 1],
       ['Erosion [mm/khr]', p.wall_erosion_mm_khr, u.wall_erosion_std_mm_khr, vp.wall_erosion_mm_khr, 4]];
-    html += `<div class="sec"><div class="sec-h"><span>Twin vs verified PIC</span><em>${esc(state.presetId)}${nMod ? ' baseline' : ''}</em></div><div class="sec-b">
+    html += `<div class="sec"><div class="sec-h"><span>Twin vs verified PIC</span><em>${esc(state.presetId)}</em></div><div class="sec-b">
       <table class="cmp"><tr><th></th><th>Twin</th><th>± σ</th><th>PIC</th><th>Δ</th></tr>${rows.map((r) => {
         const dl = fin(r[3]) && Math.abs(r[3]) > 1e-12 ? 100 * (r[1] - r[3]) / r[3] : null;
         return `<tr><td>${r[0]}</td><td>${fx(r[1], r[4])}</td><td>${fx(r[2], r[4])}</td><td>${fx(r[3], r[4])}</td><td>${fin(dl) ? (dl >= 0 ? '+' : '') + fx(dl, 1) + '%' : '—'}</td></tr>`;
       }).join('')}</table>
-      ${nMod ? `<div class="none" style="padding-top:5px">PIC column is the unmodified preset; ${nMod} parameter${nMod === 1 ? '' : 's'} changed since.</div>` : ''}</div></div>`;
+      </div></div>`;
   }
   html += `<div class="sec"><div class="sec-h"><span>Pre-PIC warnings</span><em>${nW}</em></div><div class="sec-b">${flagsHtml(g.warnings)}</div></div>`;
   html += `<div class="sec"><div class="sec-h"><span>Recommended actions</span><em>${g.recommended_actions.length}</em></div><div class="sec-b">${actionsHtml(g.recommended_actions, state.params, null)}</div></div>`;
@@ -1738,12 +1805,148 @@ async function runDiagnose(path, run, silent) {
     state.diagBusy = false; renderReport(); updateStatus();
   }
 }
+/* Validation uses saved run inputs and predictions, never the live editor. */
+const validationMetrics = [
+  ['thrust_mn','Thrust · mN',3], ['anode_isp_s','Isp · s',1],
+  ['anode_efficiency_pct','Efficiency · %',2], ['theta_90_deg','Divergence · °',2],
+  ['wall_erosion_mm_khr','Erosion · mm/khr',5], ['anode_current_a','Current · A',3],
+];
+let validSeq = 0, selectedRun = null, validField = 'phi_v';
+const residualLut = lutFromStops(['#398ee3','#87c9ff','#202935','#ffb177','#ec694d']);
+const signed = (n,d) => (n>0?'+':'')+fx(n,d);
+function drawComparison(r) {
+  const m=r.maps, values=m[validField], mask=m.mask, h=mask.length, w=mask[0].length;
+  let lo=Infinity, hi=-Infinity, peak=0;
+  mask.forEach((row,i)=>row.forEach((ok,j)=>{
+    if(!ok) return;
+    lo=Math.min(lo,values.twin[i][j],values.pic[i][j]);
+    hi=Math.max(hi,values.twin[i][j],values.pic[i][j]);
+    peak=Math.max(peak,Math.abs(values.delta[i][j]));
+  }));
+  const units=validField==='phi_v'?'V':'dex';
+  $('fieldStats').textContent=`${h} × ${w} · MAE ${fx(values.mae,2)} ${units} · RMSE ${fx(values.rmse,2)} ${units}`;
+  ['twin','pic','delta'].forEach(key=>{
+    const cv=$('map-'+key), ctx=cv.getContext('2d'), residual=key==='delta';
+    cv.width=w; cv.height=h;
+    const img=ctx.createImageData(w,h), pixels=new Uint32Array(img.data.buffer);
+    const lut=residual?residualLut:LUTS.viridis, a=residual?-peak:lo,b=residual?peak:hi;
+    mask.forEach((row,i)=>row.forEach((ok,j)=>{
+      if(ok) pixels[(h-i-1)*w+j]=lut[Math.round(255*(values[key][i][j]-a)/(b-a||1))];
+    }));
+    ctx.putImageData(img,0,0);
+    $('scale-'+key).innerHTML=`${fx(a,1)}<i class="${residual?'res':''}"></i>${fx(b,1)}`;
+    cv.onmousemove=e=>{
+      const rect=cv.getBoundingClientRect(),i=h-1-Math.floor((e.clientY-rect.top)*h/rect.height),j=Math.floor((e.clientX-rect.left)*w/rect.width);
+      if(mask[i]?.[j]) $('fieldStats').textContent=`r ${i} · z ${j}  /  ${fx(values.twin[i][j])} − ${fx(values.pic[i][j])} = ${signed(values.delta[i][j],2)} ${units}`;
+    };
+    const stats=$('fieldStats').textContent;
+    cv.onmouseleave=()=>{$('fieldStats').textContent=stats;};
+  });
+}
+function convergencePlot(r) {
+  const pts=r.trajectory;
+  if(pts.length<2) return '<div class="vnote">A trace needs at least two time samples. Studio samples every 0.5 µs and at completion.</div>';
+  const end=pts.at(-1).t_us, drift=r.gate.drift || {};
+  return ['thrust_mn','anode_current_a'].map((key,i)=>{
+    const max=Math.max(...pts.map(p=>p[key])),color=i?'#d7ab65':'#78b7ff';
+    const points=pts.map(p=>`${p.t_us/end*400},${39-36*p[key]/(max||1)}`).join(' ');
+    const w=Math.min(1,2/end)*400;
+    return `<div class="vtrace"><div>${i?'Current · A':'Thrust · mN'}<br><span style="color:${color}">${fx(max,3)} peak</span></div>
+      <svg viewBox="0 0 400 42" preserveAspectRatio="none" aria-label="${key} over time">
+      <rect x="${400-w}" width="${w}" height="42" fill="#253546"/>
+      <polyline fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${points}"/></svg>
+      <span>${fin(drift[key])?fx(100*drift[key],1)+'% drift':'—'}</span></div>`;
+  }).join('')+`<div class="vnote">0 → ${fx(end,3)} µs · shaded region marks the final 2 µs</div>`;
+}
+function renderComparison(r,runs) {
+  const archive=!!r.retrospective, scored=r.gate.steady||archive;
+  const cohort=runs.filter(j=>j.model && j.model===r.twin.bundle && (archive?j.retrospective:j.gate.steady));
+  const unique=[...new Map(cohort.slice().reverse().map(j=>[j.design,j])).values()];
+  const collected=runs.filter(j=>j.episode), count=new Set(collected.map(j=>j.design)).size;
+  $('reportView').innerHTML=`<div class="vhead"><div><b>${esc(r.preset)}${!archive && Object.keys(r.params).some(k=>r.params[k]!==state.presets.get(r.preset)?.params?.[k]) ? " · edited" : ""}</b> <span> / ${esc(r.job_id)}</span></div>
+    <button class="btn sm" id="closeReport">Back to viewport</button></div>
+    <div class="vnote">${esc(r.twin.bundle||'PIC only')} · ${archive?'Retrospective prediction':'Pre-run snapshot'} · ${esc(r.plan.device)} · ${countText(r.plan.steps)} steps · ${Number(r.t_us.toPrecision(5))} µs</div>
+    <div class="vsection">Performance <span class="${archive?'':scored?'t-ok':'t-warn'}">${esc(r.gate.reason)}</span></div>
+    ${r.warning?`<div class="vnote t-warn">${esc(r.warning)}</div>`:''}
+    <table class="cmp" id="validationTable"><thead><tr><th>Metric</th><th>AI Twin</th><th>± σ</th><th>PIC</th><th>Δ %</th><th>Within σ</th></tr></thead><tbody>
+    ${validationMetrics.map(([key,label,d])=>{
+      const v=r.rows[key];
+      return `<tr><td>${label}</td><td>${fx(v.twin,d)}</td><td>${fx(v.sigma,d)}</td><td>${fx(v.pic,d)}</td><td title="Twin − PIC = ${signed(v.delta,d)}">${signed(v.pct,1)}</td>
+        <td class="${v.within==null?'':v.within?'t-ok':'t-warn'}">${v.within==null?'—':v.within?'Yes':'No'}</td></tr>`;
+    }).join('')}</tbody></table>
+    <div class="vnote">${scored?'Δ % = 100 × (Twin − PIC) / |PIC|. σ is ensemble spread.':'Steady-state scoring and training are withheld for this run.'}</div>
+    ${r.maps?`<div class="vsection">Plasma fields <select id="validField" class="sel"><option value="phi_v">Potential · V</option><option value="log10_ne">log₁₀ nₑ · m⁻³</option></select></div>
+      <div class="vfields">${[['twin','AI Twin'],['pic',archive?'Archived PIC':r.averaged?'PIC · last 1 µs':'PIC · snapshot'],['delta','Twin − PIC']].map(([key,label])=>
+        `<div>${label}<canvas id="map-${key}" aria-label="${label}"></canvas><div id="scale-${key}"></div></div>`).join('')}</div>
+      <div class="vnote" id="fieldStats"></div>
+      <div class="vnote">${scored?'Shared plasma nodes':'Transient fields · visual check only'} · radius ↑ · axial position → · blue indicates underprediction</div>`:''}
+    <div class="vsection">Convergence <span>${archive?'Campaign trajectory':'Adjacent 2 µs windows'}</span></div>${convergencePlot(r)}
+    ${archive?'':`<div class="vnote">Screening requires ≥10 µs, ≤20% drift in both signals, populated outflow and valid diagnostics.</div>`}`;
+  $('closeReport').onclick=()=>selectRightTab('guard');
+  if(r.maps){
+    $('validField').value=validField;
+    $('validField').onchange=e=>{validField=e.target.value;drawComparison(r);};
+    drawComparison(r);
+  }
+  $('historyInfo').innerHTML=`<div class="sec"><div class="sec-h">Run inputs <em>${esc(r.design)}</em></div>
+    <div class="sec-b"><div class="kvr"><span>Voltage</span><span>${fx(r.params.v_anode_v)} V</span></div>
+    <div class="kvr"><span>Xenon flow</span><span>${fx(r.params.mass_flow_sccm,3)} sccm</span></div>
+    <div class="vactions"><button class="btn sm" id="restoreRun" ${state.pic.running?'disabled':''}>Load design</button>
+    <button class="btn sm" id="exportReport">Export report ↓</button></div></div></div>
+    <div class="sec"><div class="sec-h">${archive?'Archive accuracy':'Steady-run accuracy'}<em>${unique.length} designs</em></div>
+    <div class="sec-b"><table class="cmp"><tr><th>Metric</th><th>MAE</th><th>Within σ</th></tr>
+    ${validationMetrics.map(([k,label,d])=>{
+      const rows=unique.map(j=>j.rows[k]).filter(v=>fin(v.delta)),n=rows.length;
+      const hits=rows.filter(v=>v.within).length, trials=rows.filter(v=>v.within!=null).length;
+      return `<tr><td>${label}</td><td>${fx(rows.reduce((s,v)=>s+Math.abs(v.delta),0)/n,d)}</td><td>${trials?hits+'/'+trials:'—'}</td></tr>`;
+    }).join('')}</table><div class="vnote">Latest ${archive?'archived':'qualified'} run per design for this model. MAE uses each metric’s units.</div></div></div>
+    <div class="sec"><div class="sec-h">Local training data <em>${collected.length} episodes</em></div>
+    <div class="sec-b"><div class="vnote">${r.episode?'Saved for training.':archive?'Archive excluded from training.':'This run was excluded.'} ${count} distinct designs collected. Fine-tuning needs at least three.</div>
+    <code>graphic models retrain</code><div class="vnote">Creates a separate candidate and reports holdout loss. Active weights stay unchanged.</div></div></div>`;
+  $('restoreRun').onclick=()=>{
+    if(state.presets.has(r.preset)) selectPreset(r.preset);
+    loadDesign(r.params); onParamsChanged(0); selectRightTab('guard'); setMode('twin');
+  };
+  $('exportReport').onclick=()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(r)],{type:'application/json'}));
+    a.download=`validation-${r.job_id}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  };
+}
+async function validationHistory(id) {
+  const seq=++validSeq;
+  const view=$('reportView'), menu=$('historySelect');
+  view.textContent='Reading run history…'; $('historyInfo').replaceChildren();
+  try {
+    const {runs}=await (await fetch(API+'/api/validation')).json();
+    if(seq!==validSeq)return;
+    if(!runs.length){
+      view.innerHTML='<div class="vhead"><b>Validation</b><button class="btn sm" id="closeReport">Back to viewport</button></div><p>Run CFT / HEMPT PIC to compare a design with its AI Twin prediction.</p><p>Short runs show transient maps. Qualified runs also contribute steady-state metrics and a training episode.</p>';
+      $('closeReport').onclick=()=>selectRightTab('guard');return;
+    }
+    menu.innerHTML=runs.map(j=>`<option value="${j.job_id}">${j.retrospective?'Archive':j.gate.steady?'Steady':j.status==='completed'?'Transient':esc(j.status)} · ${esc(j.preset)} · ${j.job_id.slice(0,6)}</option>`).join('');
+    if(id && runs.some(j=>j.job_id===id))menu.value=id;
+    else if(id)throw Error('No saved report for this job');
+    const r=await (await fetch(API+'/api/validation?job_id='+menu.value)).json();
+    if(seq!==validSeq)return;
+    if(r.error)throw Error(r.error);
+    selectedRun=r.job_id;
+    $('historyTime').textContent=new Date(r.created_at*1000).toLocaleString();
+    renderComparison(r,runs);
+    view.scrollTop=0;
+  } catch(err){if(seq===validSeq)view.textContent='Validation unavailable · '+err.message;}
+}
+
 function selectRightTab(t) {
+  $('paneValidation').hidden = $('reportView').hidden = t !== 'validation';
+  if (t === 'validation') validationHistory(selectedRun);
+  $('diagTag').hidden = t !== 'run';
   state.rightTab = t;
   for (const b of $('rightTabs').children) b.classList.toggle('on', b.dataset.t === t);
   $('paneGuard').hidden = t !== 'guard'; $('paneRun').hidden = t !== 'run';
 }
 function wireRight() {
+  $('historySelect').onchange=e=>validationHistory(e.target.value);
   $('runs').innerHTML = RUNS.map((r) => `<button type="button" data-id="${r.id}" title="${esc(r.path)}"><b>${esc(r.name)}</b><span>${esc(r.note)}</span></button>`).join('');
   $('rightTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) selectRightTab(b.dataset.t); });
   $('runs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { const r = RUNS.find((x) => x.id === b.dataset.id); runDiagnose(r.path, r); } });
@@ -1769,60 +1972,190 @@ function wireRight() {
 }
 
 /* ═══════════════ live PIC over SSE ═══════════════ */
-function picCfg() {
-  const steps = clamp(parseInt($('simSteps').value, 10) || 60, 5, 50000);
-  const interval = clamp(parseInt($('simInterval').value, 10) || 5, 1, steps);
-  const solver = $('simSolver') ? $('simSolver').value : 'cft_hempt';
-  return {solver, steps, interval, device: $('simDevice').value, quick: $('simQuick').checked};
+let currentPlan = null, planVersion = 0, cloudChecked = '';
+const countText = n => n.toLocaleString('en-US');
+function runTime(seconds) {
+  if (!fin(seconds)) return '—';
+  if (seconds < 1) return seconds === 0 ? '0 s' : '<1 s';
+  const s = Math.ceil(seconds), m = Math.floor(s / 60);
+  return m >= 60 ? `${Math.floor(m/60)}h ${m%60}m` : m ? `${m}m ${s%60}s` : `${s} s`;
 }
-function updatePicCfg() {
-  const c = picCfg();
-  const tag = c.solver === 'spt100' ? 'SPT100' : '27D';
-  $('picCfgSum').textContent = `${tag} · ${c.steps} steps · Δ${c.interval} · ${c.device}${c.quick ? '' : ' · full'}`;
+function picCfg() {
+  const device = $('simDevice').value, spt = $('simSolver').value === 'spt100';
+  const cfg = {device, preset: spt ? 'spt100' : (state.presetId || 'cft_hempt'),
+    dt_ps: $('simDt').value, duration_us: $('simDuration').value,
+    quick: $('simQuick').checked && (device === 'cpu' || spt)};
+  if ($('simInterval').value) cfg.diag_interval = $('simInterval').value;
+  if (device === 'vertex') Object.assign(cfg, {gpu: $('simGpu').value, timeout_min: $('simTimeout').value});
+  return cfg;
+}
+async function simRequest(action, body) {
+  const headers = {'Content-Type':'application/json'};
+  if (['tunnel','vertex'].includes(body.device) && action !== 'plan') headers['X-Studio-Cloud'] = '1';
+  const res = await fetch(API + '/api/sim/' + action, {method:'POST', headers, body:JSON.stringify(body)});
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || `HTTP ${res.status}`);
+  return result;
+}
+function targetName(c) {
+  return {cpu:'CPU', cuda:'CUDA', vertex:'Spot ' + (c.gpu || '').toUpperCase(), tunnel:'GPU VM'}[c.device];
+}
+function canRun() {
+  $('btnRun').disabled = $('runPlan').disabled = state.pic.running || !currentPlan || currentPlan.cpu_limit_exceeded;
+}
+async function updatePicCfg() {
+  const version = ++planVersion, c = picCfg(), vertex = c.device === 'vertex', tunnel = c.device === 'tunnel';
+  currentPlan = null; canRun();
+  for (const el of document.querySelectorAll('[data-vertex]')) el.hidden = !vertex;
+  $('checkCloud').hidden = $('cloudMessage').hidden = !(vertex || tunnel);
+  $('cloudMessage').textContent = cloudChecked || (vertex ? 'us-central1 · billed on launch' :
+    state.health?.gpu_port ? 'Forwarded port ' + state.health.gpu_port : 'Start Studio with --gpu-port');
+  $('simQuick').disabled = state.pic.running || (c.device !== 'cpu' && c.preset !== 'spt100');
+  if (c.device !== 'cpu' && c.preset !== 'spt100') {
+    if (!$('simQuick').dataset.previous) $('simQuick').dataset.previous = String($('simQuick').checked);
+    $('simQuick').checked = false;
+  } else if ($('simQuick').dataset.previous) {
+    c.quick = $('simQuick').checked = $('simQuick').dataset.previous === 'true';
+    delete $('simQuick').dataset.previous;
+  }
+  $('pairCount').textContent = (c.quick ? c.preset === 'spt100' ? '300' : '400' : '4,000') + ' seed pairs';
+  $('runPlan').textContent = vertex ? 'Review Spot GPU run…' : 'Run PIC';
+  $('picTarget').textContent = targetName(c);
+  $('simInterval').placeholder = 'Auto';
+  const note = $('planNote');
+  try {
+    const plan = await simRequest('plan', c);
+    if (version !== planVersion) return;
+    if (vertex && !cloudChecked) $('cloudMessage').textContent = plan.project + ' · ' + plan.region;
+    currentPlan = plan;
+    $('simSteps').textContent = countText(plan.steps);
+    $('estimateLabel').textContent = plan.startup_s ? 'Est. wall time' : 'Est. solver time';
+    $('simEstimate').textContent = '≈ ' + runTime(plan.estimated_wall_s);
+    $('simInterval').placeholder = 'Auto · ' + plan.diag_interval;
+    $('picCfgSum').textContent = `${targetName(c)} · ${countText(plan.steps)} steps`;
+    const rounded = plan.actual_us > plan.duration_us ? `Rounded up to ${plan.actual_us} µs. ` : '';
+    const over = vertex && plan.estimated_s + plan.startup_s >= Number(c.timeout_min) * 60;
+    note.classList.toggle('issue', over || plan.cpu_limit_exceeded || plan.dt_ps > 10);
+    note.textContent = rounded + (plan.dt_ps > 10 ? 'Above the default 10 ps ceiling. Solver stability checks still apply. ' : '') + (plan.cpu_limit_exceeded ? 'Over 10,000 CPU steps. Select a GPU or shorten the duration.' :
+      (over ? 'Estimate exceeds the runtime cap. ' : '') +
+      `${Math.round(plan.estimated_steps_per_s)} steps/s · ${plan.estimate_source}. ` +
+      (plan.startup_s ? `${runTime(plan.estimated_s)} solver + ~${runTime(plan.provisioning_s + plan.startup_s)} setup from one cold A100 run. Spot waits vary.` :
+      'Excludes setup and queue time.'));
+  } catch (err) {
+    if (version !== planVersion) return;
+    $('simSteps').textContent = $('simEstimate').textContent = '—';
+    $('picCfgSum').textContent = 'Check PIC settings';
+    note.textContent = err.message; note.classList.add('issue');
+  }
+  canRun();
+}
+async function checkCloud() {
+  const device = $('simDevice').value;
+  $('checkCloud').disabled = true; $('cloudMessage').textContent = 'Checking access…';
+  try {
+    const result = await simRequest('check', picCfg());
+    if (device === $('simDevice').value) $('cloudMessage').textContent = cloudChecked = result.message;
+  } catch (err) {
+    if (device === $('simDevice').value) $('cloudMessage').textContent = err.message;
+  } finally { $('checkCloud').disabled = false; }
+}
+function showRun() {
+  const p = state.pic, f = p.lastFrame, strip = $('runStrip');
+  strip.hidden = p.status === 'idle';
+  $('center').classList.toggle('has-run', !strip.hidden);
+  strip.classList.toggle('error', p.status === 'error');
+  $('runPhase').textContent = [p.info && targetName(p.info), p.error || p.phase].filter(Boolean).join(' · ');
+  strip.title = [p.remoteId, p.error || p.phase, f && `Δt ${f.dt_ps} ps · ${f.t_us.toPrecision(6)} µs`].filter(Boolean).join(' · ');
+  $('runStep').textContent = f ? `${countText(f.step)} / ${countText(f.total_steps)} · ${(f.progress*100).toFixed(1)}%` : '';
+  $('runRate').textContent = f ? `${countText(+f.steps_per_s.toFixed(1))} steps/s` : '';
+  const wall = p.info?.created_at ? Math.max(0, Date.now()/1000 - p.info.created_at) : 0;
+  $('runElapsed').textContent = p.running && wall ? runTime(wall) + ' elapsed' : f ? runTime(f.elapsed_s) + ' worker' : '';
+  const age = (Date.now() - p.frameAt) / 1000;
+  const late = f && age > Math.max(10, 2 * p.info.diag_interval / f.steps_per_s);
+  $('runEta').textContent = p.running && !p.stopping ? (late ? 'Last frame ' + runTime(age) + ' ago' :
+    f ? 'ETA ' + runTime(f.eta_s) : 'Est. ' + runTime(p.info?.estimated_wall_s)) : '';
 }
 function setPicUi() {
-  $('btnRun').disabled = state.pic.running; $('btnStop').disabled = !state.pic.running;
-  updateStatus();
+  const p = state.pic;
+  canRun(); $('btnStop').disabled = !p.running || !p.jobId || p.stopping;
+  $('presetSel').disabled = $('btnReset').disabled = $('btnPicCfg').disabled = p.running;
+  $('inspBody').inert = p.running;
+  showRun(); updateStatus();
 }
 function closeStream() { if (state.pic.es) { state.pic.es.close(); state.pic.es = null; } }
-async function startPic() {
-  if (state.pic.running) return;
-  const c = picCfg(), pic = state.pic;
-  const reqPreset = c.solver === 'spt100' ? 'spt100' : (state.presetId || 'cft_hempt');
-  const solverModel = c.solver === 'spt100' ? 'spt100' : 'cft_hempt_27d';
-  Object.assign(pic, {running: true, status: 'starting', step: 0, total: c.steps, jobId: null, backend: '', solverModel});
-  state.traces.pic = {x: [], a: [], b: [], c: [], d: []}; state.picSrc = null;
-  setMode('pic');
-  syncToggles(); fitView(); setPicUi(); renderScopes(); invalidate();
-  log('sim', `POST /api/sim/start · ${reqPreset} (${solverModel}) · ${c.steps} steps · frame every ${c.interval} · ${c.device}${c.quick ? ' · quick' : ''}`);
-  try {
-    const res = await fetch(API + '/api/sim/start', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({preset: reqPreset, quick: c.quick, device: c.device, steps: c.steps, diag_interval: c.interval, params: state.params})});
-    const info = await res.json();
-    if (!res.ok) throw new Error(info.error || `HTTP ${res.status}`);
-    Object.assign(pic, {jobId: info.job_id, total: info.steps, status: 'running', solverModel: info.solver_model || solverModel});
-    log('sim', `job ${info.job_id} running · ${pic.solverModel} · ${info.steps} steps · interval ${info.diag_interval} · ${info.device}`);
-    const es = pic.es = new EventSource(`${API}/api/sim/stream?job_id=${encodeURIComponent(info.job_id)}`);
-    es.addEventListener('frame', (ev) => onFrame(JSON.parse(ev.data)));
-    es.addEventListener('done', (ev) => {
-      const d = JSON.parse(ev.data);
-      closeStream(); pic.running = false; pic.status = d.status;
-      log('sim', `job ${d.job_id} ${d.status} · ${d.frames_emitted} frames`, d.status === 'completed' ? 'g' : 'w'); setPicUi();
-    });
-    es.addEventListener('error', (ev) => {
-      let msg = 'SSE stream disconnected';
-      if (ev.data) { try { msg = JSON.parse(ev.data).error || msg; } catch (_) { /* keep default */ } }
-      else if (!pic.running) return;
-      closeStream(); pic.running = false; pic.status = 'error';
-      log('sim', msg, 'e'); setPicUi(); invalidate();
-    });
-  } catch (err) {
-    pic.running = false; pic.status = 'error';
-    log('sim', `start failed: ${err.message || err}`, 'e'); setPicUi();
+function finishPic(status, error = '') {
+  closeStream();
+  Object.assign(state.pic, {running:false, stopping:false, status, phase:status, error});
+  log('sim', error || `Job ${state.pic.jobId} ${status}`, error ? 'e' : 'g');
+  setPicUi(); updatePicCfg(); invalidate();
+  if (state.pic.jobId && state.pic.solverModel==='cft_hempt_27d' && status==='completed' && !error) {
+    selectedRun=state.pic.jobId;
+    selectRightTab('validation');
   }
+}
+function connectPic(info) {
+  const pic = state.pic;
+  Object.assign(pic, {info, jobId:info.job_id, total:info.steps, status:'running', running:true,
+    solverModel:info.solver_model, phase:info.phase, remoteId:info.remote_id});
+  setMode('pic'); setPicUi();
+  log('sim', `Job ${info.job_id} · ${info.solver_model} · ${info.steps} steps · Δt ${info.dt_ps} ps · ${targetName(info)}`);
+  const es = pic.es = new EventSource(API + info.stream_url);
+  es.addEventListener('phase', ev => {
+    const data = JSON.parse(ev.data);
+    pic.remoteId = data.remote_id;
+    if (!pic.stopping) pic.phase = data.phase;
+    log('sim', [data.phase,data.remote_id].filter(Boolean).join(' · '));
+    showRun(); invalidate();
+  });
+  es.addEventListener('frame', ev => onFrame(JSON.parse(ev.data)));
+  es.addEventListener('done', ev => {
+    const data=JSON.parse(ev.data);
+    finishPic(data.status,data.validation_error||'');
+  });
+  es.addEventListener('error', ev => {
+    if (!ev.data && es.readyState === EventSource.CONNECTING) {
+      pic.phase = 'Reconnecting…'; showRun(); return;
+    }
+    if (pic.running) finishPic('error', ev.data ? JSON.parse(ev.data).error : 'Telemetry disconnected. Check the job before restarting.');
+  });
+}
+async function startPic() {
+  const pic = state.pic, c = picCfg();
+  if (pic.running || !currentPlan || currentPlan.cpu_limit_exceeded) return;
+  const capWarning = currentPlan.estimated_s + currentPlan.startup_s >= Number(c.timeout_min) * 60 ? 'Estimated runtime exceeds the runtime cap. The job may end early.\n\n' : '';
+  if (c.device === 'vertex' && !confirm(`${capWarning}Launch one billable Vertex AI Spot ${c.gpu.toUpperCase()} in ${currentPlan.project} / ${currentPlan.region}?\n\n${countText(currentPlan.steps)} steps · ${c.timeout_min} min runtime cap\nSolver code and design inputs will be uploaded to the configured GCS bucket. Closing this tab leaves the job running.`)) return;
+  $('picPop').hidden = true; $('btnPicCfg').setAttribute('aria-expanded','false');
+  Object.assign(pic, {running:true, status:'starting', phase:'Starting', step:0, total:currentPlan.steps,
+    jobId:null, backend:'', solverModel:currentPlan.solver_model, info:currentPlan, lastFrame:null, remoteId:'', error:''});
+  state.traces.pic = {x:[], a:[], b:[], c:[], d:[]}; state.picSrc = null;
+  setMode('pic'); syncToggles(); fitView(); setPicUi(); renderScopes(); invalidate();
+  try {
+    connectPic(await simRequest('start', {...c, params:state.params}));
+  } catch (err) { finishPic('error', err.message); }
+}
+async function resumePic() {
+  try {
+    const res = await fetch(API + '/api/sim/active');
+    const info = (await res.json()).jobs.at(-1);
+    if (!info || state.pic.running) return;
+    if (state.presets.has(info.preset)) selectPreset(info.preset);
+    loadDesign(info.params); onParamsChanged();
+    $('simSolver').value = info.preset === 'spt100' ? 'spt100' : 'cft_hempt';
+    $('simDevice').value = info.device; $('simQuick').checked = info.quick;
+    if (info.dt_ps) $('simDt').value = info.dt_ps;
+    if (info.duration_us) $('simDuration').value = info.duration_us;
+    $('simInterval').value = info.diag_interval;
+    if (info.gpu) $('simGpu').value = info.gpu;
+    if (info.timeout_min) $('simTimeout').value = info.timeout_min;
+    updatePicCfg(); connectPic(info);
+  } catch (err) { log('sim', 'Could not restore telemetry · ' + err.message, 'w'); }
 }
 function onFrame(fr) {
   const pic = state.pic, tr = state.traces.pic, f = fr.fields;
+  if (fr.step <= pic.step) return;
+  if(fr.validation) delete fr.validation.episode;
+  pic.lastFrame = fr; pic.frameAt = Date.now();
+  if (!pic.stopping) pic.phase = fr.convergence ? 'Running · '+fr.convergence.reason : 'Running';
   pic.step = fr.step; pic.total = fr.total_steps; pic.backend = fr.backend;
   const sm = fr.solver_model || (fr.domain && fr.domain.solver_model) || pic.solverModel || 'cft_hempt_27d';
   pic.solverModel = sm;
@@ -1846,22 +2179,22 @@ function onFrame(fr) {
     if (!hadSrc) { syncToggles(); fitView(); }
   }
   log('frame', `step ${fr.step}/${fr.total_steps} · t ${fr.t_us.toFixed(4)} µs · T ${fr.T_mN.toFixed(4)} mN · I_a ${fr.I_a.toFixed(4)} A · φ_p85 ${fr.phi_p85.toFixed(1)} V · φ [${fr.phi_min.toFixed(0)}, ${fr.phi_max.toFixed(0)}] V · N_p ${fr.N_p} · ${fr.elapsed_s.toFixed(2)} s`);
-  updateStatus(); renderScopes();
+  showRun(); updateStatus(); renderScopes();
   if (state.mode === 'pic') invalidate();
 }
 async function stopPic() {
   const pic = state.pic;
   if (!pic.jobId || !pic.running) return;
+  pic.stopping = true; pic.phase = 'Stopping…'; setPicUi();
   log('sim', `POST /api/sim/stop · job ${pic.jobId}`);
   try {
-    const res = await fetch(API + '/api/sim/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job_id: pic.jobId})});
-    const d = await res.json();
-    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
-  } catch (err) { log('sim', `stop failed: ${err.message || err}`, 'e'); }
+    await simRequest('stop', {device:pic.info.device, job_id:pic.jobId});
+  } catch (err) { pic.stopping = false; pic.phase = 'Stop failed · retry'; setPicUi(); log('sim', `stop failed: ${err.message || err}`, 'e'); }
 }
 
 /* ═══════════════ toolbar, modes, boot ═══════════════ */
 function setMode(m) {
+  if(state.rightTab==='validation')selectRightTab('guard');
   if (state.mode === m) return;
   state.mode = m;
   for (const b of $('modeSeg').children) b.classList.toggle('on', b.dataset.mode === m);
@@ -1899,6 +2232,7 @@ function exportDesign() {
   const doc = {schema: 'graphic-studio-design/1', exported_at: new Date().toISOString(), engine_version: state.health ? state.health.engine_version : null,
     design_id: mod.length ? `${state.presetId}_mod` : state.presetId, base_preset: state.presetId, modified_params: mod,
     params: state.params,
+    pic: state.pic.status !== 'idle' ? {plan: state.pic.info, remote_id: state.pic.remoteId, status: state.pic.status, last_frame: state.pic.lastFrame} : null,
     prediction: d && !state.stale ? {model: d.model, device: d.device, n_members: d.n_members, latency_ms: d.latency_ms, predictions: d.predictions, uncertainty: d.uncertainty, diagnostics: d.diagnostics} : null};
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], {type: 'application/json'}));
@@ -1913,14 +2247,15 @@ async function loadHealth(quiet) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const h = state.health = await res.json();
     const was = state.online; state.online = true;
-    $('simDevice').options[1].disabled = !h.cuda_available;
-    if (!h.cuda_available) { $('simDevice').value = 'cpu'; $('simDevice').options[1].textContent = 'cuda (unavailable)'; }
+    $('simDevice').options[1].disabled = !h.pic_cuda;
+    $('simDevice').options[1].textContent = h.pic_cuda ? 'Local CUDA' : 'Local CUDA (unavailable)';
+    $('simDevice').options[2].disabled = !h.vertex_configured;
     if (!quiet || was === false) log('health', `engine v${h.engine_version} · ${h.compute_device} · surrogate ${h.surrogate.available ? `available (${h.surrogate.n_members} members)` : 'unavailable'} · warp ${h.warp_available ? 'yes' : 'no'} · ${h.platform}`);
   } catch (err) {
     if (state.online !== false) log('health', `GET /api/health failed: ${err.message || err}`, 'e');
     state.online = false; state.health = null;
   }
-  updateHw(); updateStatus(); updatePicCfg();
+  updateHw(); updateStatus();
 }
 async function loadPresets() {
   try {
@@ -1946,6 +2281,8 @@ function wireChrome() {
   $('tgProbe').addEventListener('click', () => { state.probe = !state.probe; syncToggles(); invalidate(false); });
   $('btnFit').addEventListener('click', fitView);
   $('btnRun').addEventListener('click', startPic);
+  $('runPlan').addEventListener('click', startPic);
+  $('checkCloud').addEventListener('click', checkCloud);
   $('btnStop').addEventListener('click', stopPic);
   $('btnExport').addEventListener('click', exportDesign);
   $('btnReset').addEventListener('click', () => { state.lastFix = null; loadDesign(state.base, state.presetId); log('design', `reset to ${state.presetId}`); onParamsChanged(0); renderGuard(); });
@@ -1953,8 +2290,7 @@ function wireChrome() {
   const togglePop = (open) => { pop.hidden = !open; cfgBtn.setAttribute('aria-expanded', String(open)); };
   cfgBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePop(pop.hidden); });
   pop.addEventListener('click', (e) => e.stopPropagation());
-  pop.addEventListener('input', updatePicCfg);
-  pop.addEventListener('change', updatePicCfg);
+  pop.addEventListener('input', e => { if (e.target.id === 'simDevice') cloudChecked = ''; updatePicCfg(); });
   document.addEventListener('click', () => togglePop(false));
   $('deckTabs').addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -1980,19 +2316,21 @@ function wireChrome() {
     const v = {1: 'dual', 2: 'phi', 3: 'ne', 4: 'cad'}[e.key];
     if (v) setView(v); else if (e.key === 'f' || e.key === 'F') fitView();
   });
-  window.addEventListener('pagehide', () => {
-    if (state.pic.running && state.pic.jobId && navigator.sendBeacon) navigator.sendBeacon(`${API}/api/sim/stop?job_id=${encodeURIComponent(state.pic.jobId)}`);
-  });
+  window.addEventListener('pagehide', closeStream);
+  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 }
 async function init() {
   buildInspector(); wireInspector(); wireStage(); wireRight(); wireChrome();
-  syncAllRows(); updateDerived(); updateDesignTag(); syncToggles(); renderKpis(); renderGuard(); renderReport(); setPicUi(); updatePicCfg();
+  syncAllRows(); updateDerived(); updateDesignTag(); syncToggles(); renderKpis(); renderGuard(); renderReport(); setPicUi();
   invalidate(); renderScopes();
   log('studio', `GraPHIC Studio UI ready · API ${API}`);
   await Promise.all([loadHealth(), loadPresets()]);
   selectPreset(state.presets.has('cv2_v3p_05') ? 'cv2_v3p_05' : [...state.presets.keys()][0]);
   runDiagnose(RUNS[0].path, RUNS[0], true);
+  await resumePic();
+  if (!state.pic.running) updatePicCfg();
   setInterval(() => loadHealth(true), 20000);
+  setInterval(() => { if (state.pic.running) showRun(); }, 1000);
 }
 window.__studio = {state, stage, resolveLayout, buildLoops, psiAt, bAt, fixesFor};
 init();
