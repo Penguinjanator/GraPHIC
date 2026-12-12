@@ -1,5 +1,13 @@
 # GraPHIC Thruster Examples
 
+## CFT/HEMPT AI Twin and PIC
+
+Follow the [Studio installation guide](../../HOW_TO_USE.md#ai-twin-and-pic-validation) to download the five models. Open `graphic studio --open`, select `cv2_v3p_05` and change the anode voltage. Select **Active 27D CFT/HEMPT**, **Local CPU** and **Quick case** in PIC run settings. With 8 ps and 0.00048 µs, **Run PIC** advances 60 steps. Inspect the transient field maps in **Validation**. Steady-state scoring needs a longer, qualified run.
+
+For CPU inference alone, use the [Python example](../../surrogate-models/DATASET_CARD.md#quickstart-python-usage). The other families below use their own PIC solvers.
+
+## Solver examples
+
 Every electric-propulsion thruster family supported by **GraPHIC** can be run out of the box on NVIDIA CUDA GPUs (or multi-core CPU via `--device cpu`):
 
 | Thruster Family | Example Command (`--quick` GPU smoke) |

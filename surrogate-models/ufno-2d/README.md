@@ -7,7 +7,14 @@ Grid-native neural operator combining a local 2D U-Net encoder/decoder with an F
 - 3D3V modal-envelope fields packed as $(2M+1)$ azimuthal Fourier harmonic channels on a 2D $(r,z)$ grid.
 - Fast Bayesian Optimization / CMA-ES inner loops via `mode="objective_only"` (skips the spatial decoder).
 
-## Entrypoint
+## Pretrained weights
+
+The [AI Twin v3 bundle](../README.md#ai-twin-v3) includes two U-FNO checkpoints for 2D CFT/HEMPT designs. Use the [ensemble loader](../DATASET_CARD.md#quickstart-python-usage) for predictions with the released weights.
+
+## Construct an untrained model
+
+Run this example from the `surrogate-models/` directory with the `studio` extra installed. The example dimensions are for architecture experiments.
+
 ```python
 from common.registry import build_method
 

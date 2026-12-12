@@ -1568,7 +1568,7 @@
 
     <h3>From unit tests to machine-checked proofs in Lean 4.36</h3>
     <p>
-      Empirical tests, even 1,448 of them, only ever check finite sample points. To verify GraPHIC&rsquo;s core numerical invariants for <em>all</em> particle counts, masses, charges, thread schedules, and grid sizes simultaneously, we formalized four pillars directly in <strong>Lean 4.36.0</strong> (<code>modern/formal/GraPHICFormal/</code>): <strong>52 public theorems</strong>, <strong>0 <code>sorry</code>s</strong>, <strong>0 custom axioms</strong>, rebuilding cleanly from scratch via <code>lake build</code> in <strong>6.685 s</strong>.<sup class="sn-ref">3</sup><span class="sidenote"><b>3</b>Formal proofs live in <code>modern/<wbr>formal/<wbr>GraPHICFormal/<wbr>{ECsimEnergy,<wbr>Int64Charge,<wbr>DSTI5Point,<wbr>SurrogateLaws}<wbr>.lean</code> and are audited with empirical cross-checks in <a href="../../out/formal_verification_audit.json"><code>out/<wbr>formal_verification_audit.json</code></a> (Lean 4.36.0, Lake 5.0.0, 52 public theorems, 0 <code>sorry</code>s, 0 custom axioms, 6.685 s clean rebuild).</span>
+      Empirical tests, even 1,448 of them, only ever check finite sample points. To verify GraPHIC&rsquo;s core numerical invariants for <em>all</em> particle counts, masses, charges, thread schedules, and grid sizes simultaneously, we formalized four pillars directly in <strong>Lean 4.36.0</strong> (<code>modern/formal/GraPHICFormal/</code>): <strong>52 public theorems</strong>, <strong>0 <code>sorry</code>s</strong>, <strong>0 custom axioms</strong>, rebuilding cleanly from scratch via <code>lake build</code> in <strong>6.685 s</strong>.<sup class="sn-ref">3</sup><span class="sidenote"><b>3</b>Formal proofs live in <code>modern/<wbr>formal/<wbr>GraPHICFormal/<wbr>{ECsimEnergy,<wbr>Int64Charge,<wbr>DSTI5Point,<wbr>SurrogateLaws}<wbr>.lean</code> and are checked by <a href="../scripts/audit_formal_invariants.py"><code>audit_<wbr>formal_<wbr>invariants.py</code></a> (Lean 4.36.0, Lake 5.0.0, 52 public theorems, 0 <code>sorry</code>s, 0 custom axioms, 6.685 s clean rebuild).</span>
     </p>
 
     <p class="pull">
@@ -1699,7 +1699,7 @@
     </header>
 
     <p>
-      Comparing a PIC code only against other PIC codes leaves an obvious blind spot: shared discretization habits, finite-particle noise, and grid-interpolation biases. To eliminate that circularity, we built a dedicated cross-paradigm verification suite pitting GraPHIC&rsquo;s particle operators against published <strong>Discontinuous Galerkin Continuum Vlasov&ndash;Poisson</strong> benchmarks from the <strong>Gkeyll</strong> framework (Cagas et al., 2017; Juno et al., 2018), which evolve the distribution function <span class="math"><i>f</i>(<i>x</i>,<i>v</i>,<i>t</i>)</span> directly on a phase-space mesh with zero Monte Carlo shot noise.<sup class="sn-ref">4</sup><span class="sidenote"><b>4</b>Cagas, P., Hakim, A., Juno, J., &amp; Srinivasan, B. (2017), <em>Continuum kinetic and multi-fluid simulations of classical sheaths</em>, Phys. Plasmas 24, 022118; Emmert, G. A., et al. (1980), Phys. Fluids 23, 803; Juno, J., Hakim, A., TenBarge, J., Shi, E., &amp; Dorland, W. (2018), <em>Discontinuous Galerkin algorithms for fully kinetic plasmas</em>, J. Comput. Phys. 353, 110&ndash;147. Full GraPHIC cross-check telemetry: <a href="../../out/gkeyll_crosscheck/results.json"><code>out/<wbr>gkeyll_crosscheck/<wbr>results.json</code></a>.</span>
+      Comparing a PIC code only against other PIC codes leaves an obvious blind spot: shared discretization habits, finite-particle noise, and grid-interpolation biases. To eliminate that circularity, we built a dedicated cross-paradigm verification suite pitting GraPHIC&rsquo;s particle operators against published <strong>Discontinuous Galerkin Continuum Vlasov&ndash;Poisson</strong> benchmarks from the <strong>Gkeyll</strong> framework (Cagas et al., 2017; Juno et al., 2018), which evolve the distribution function <span class="math"><i>f</i>(<i>x</i>,<i>v</i>,<i>t</i>)</span> directly on a phase-space mesh with zero Monte Carlo shot noise.<sup class="sn-ref">4</sup><span class="sidenote"><b>4</b>Cagas, P., Hakim, A., Juno, J., &amp; Srinivasan, B. (2017), <em>Continuum kinetic and multi-fluid simulations of classical sheaths</em>, Phys. Plasmas 24, 022118; Emmert, G. A., et al. (1980), Phys. Fluids 23, 803; Juno, J., Hakim, A., TenBarge, J., Shi, E., &amp; Dorland, W. (2018), <em>Discontinuous Galerkin algorithms for fully kinetic plasmas</em>, J. Comput. Phys. 353, 110&ndash;147. Run the <a href="../scripts/bench_paper_gkeyll_crosscheck.py">GraPHIC cross-check script</a> to generate the telemetry.</span>
     </p>
 
     <figure class="fig-wide">
@@ -1879,22 +1879,25 @@
     </header>
 
     <p>
-      Every simulation, figure, neural-operator ensemble, and Lean 4 theorem in this essay is reproducible directly from the open repository, starting with <code>pip install graphic-pic</code> (a universal ~1.2 MB pure-Python wheel, no CMake required) and <code>graphic studio</code>:
+      Try a CFT/HEMPT design on your computer with the <a href="https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3">public AI Twin v3 release</a>.
+      The 159 MiB download includes five trained models, normalization statistics and a stability classifier. Training episodes and campaign results are separate.
+      Start in a fresh Python environment with the full GraPHIC source checkout.
     </p>
 
-<pre class="cli"><span class="cm"># 1. Install GraPHIC and inspect your GPU + SHA-256-pinned cross sections</span>
-<span class="pr"></span>pip install graphic-pic
-<span class="pr"></span>graphic info --json
+<pre class="cli"><span class="pr"></span>git clone https://github.com/terrorproforma/GraPHIC.git
+<span class="pr"></span>cd GraPHIC
+<span class="pr"></span>python -m pip install -e ".[studio]"
+<span class="pr"></span>graphic models download
+<span class="pr"></span>graphic studio --open</pre>
 
-<span class="cm"># 2. Run a quicksmoke electric-propulsion benchmark on CUDA or CPU</span>
-<span class="pr"></span>graphic run git-optics --quick --device cuda
-
-<span class="cm"># 3. Diagnose thruster trajectories &amp; launch the interactive GraPHIC Studio</span>
-<span class="pr"></span>graphic diagnose
-<span class="pr"></span>graphic studio
-
-<span class="cm"># 4. Re-verify all 52 machine-checked Lean 4.36 theorems (0 sorrys, ~6.7 s)</span>
-<span class="pr"></span>cd modern/formal &amp;&amp; lake build</pre>
+    <p>
+      Select <code>cv2_v3p_05</code> and change the anode voltage to see the prediction update.
+      For a short local test, choose <strong>Local CPU</strong> and <strong>Quick case</strong> in the PIC settings, then select <strong>Run PIC</strong>.
+      Open <strong>Validation</strong> to compare plasma fields. Short runs show startup behavior. Studio scores performance only after a run passes its <a href="../../HOW_TO_USE.md#ai-twin-and-pic-validation">steady-state checks</a>.
+    </p>
+    <p>
+      To check the mathematical proofs independently, follow the <a href="../formal/README.md">Lean setup guide</a> and run <code>lake build</code> from <code>modern/formal</code>.
+    </p>
 
     <ul class="resources">
       <li><a href="../paper/GraPHIC_GPU_Kinetic_Plasma_Simulation.pdf">
@@ -1907,15 +1910,15 @@
         <span class="r-title">16D-to-26D Unscaled Kinetic MDO, 3D3V &amp; v3 Surrogates</span>
         <span class="r-desc">Clean v2 zero-hardcoding corpus, 1,926 H100 episodes, matched-bore causal A/B proofs, and blind discovery of <code>cv2_v3p_05</code>.</span>
       </a></li>
-      <li><a href="../../out/formal_verification_audit.json">
+      <li><a href="../scripts/audit_formal_invariants.py">
         <span class="label">Track 1 &middot; Formal verification audit</span>
         <span class="r-title">52 Lean 4.36 Theorems &amp; 3 Surfaced Edge Cases</span>
         <span class="r-desc">Machine-checked proofs across <code>ECsimEnergy</code>, <code>Int64Charge</code>, <code>DSTI5Point</code>, and <code>SurrogateLaws</code> (0 sorrys).</span>
       </a></li>
-      <li><a href="../../out/gkeyll_crosscheck/results.json">
+      <li><a href="../scripts/bench_paper_gkeyll_crosscheck.py">
         <span class="label">Track 2 &middot; Cross-paradigm audit</span>
-        <span class="r-title">Gkeyll Continuum-Vlasov Verification Results</span>
-        <span class="r-desc">Exact JSON telemetry for Cagas (2017) sheath, Juno (2018) Two-Stream, and Landau damping + MC noise-floor sweep.</span>
+        <span class="r-title">Cross-check against published Gkeyll benchmarks</span>
+        <span class="r-desc">Run the sheath, two-stream and Landau damping tests and export their measurements to JSON.</span>
       </a></li>
       <li><a href="../../MDO/viewer/mdo_dashboard.html">
         <span class="label">Interactive explorer</span>
@@ -1946,8 +1949,8 @@
       <li>Cagas, P., Hakim, A., Juno, J., &amp; Srinivasan, B. (2017), <em>Continuum kinetic and multi-fluid simulations of classical sheaths</em>, Phys. Plasmas 24, 022118.</li>
       <li>Emmert, G. A., et al. (1980), Phys. Fluids 23, 803.</li>
       <li>Juno, J., Hakim, A., TenBarge, J., Shi, E., &amp; Dorland, W. (2018), <em>Discontinuous Galerkin algorithms for fully kinetic plasmas</em>, J. Comput. Phys. 353, 110&ndash;147.</li>
-      <li>Formal verification audit: <a href="../../out/formal_verification_audit.json"><code>out/formal_verification_audit.json</code></a>, with proofs in <code>modern/formal/GraPHICFormal/{ECsimEnergy,Int64Charge,DSTI5Point,SurrogateLaws}.lean</code>.</li>
-      <li>Gkeyll cross-check telemetry: <a href="../../out/gkeyll_crosscheck/results.json"><code>out/gkeyll_crosscheck/results.json</code></a>.</li>
+      <li><a href="../scripts/audit_formal_invariants.py">Formal verification audit script</a>, with proofs in <code>modern/formal/GraPHICFormal/{ECsimEnergy,Int64Charge,DSTI5Point,SurrogateLaws}.lean</code>.</li>
+      <li><a href="../scripts/bench_paper_gkeyll_crosscheck.py">Cross-check script for published Gkeyll benchmarks</a>.</li>
       <li>Throttle qualification outputs: <code>out/cft_hempt_cleanv2_v3p05_qual/results/cv2_v3p05_v{400,500,600,700}.json</code> and <code>out/cft_hempt_cleanv2_v3_prospective_32/results/cv2_v3p_05.json</code>.</li>
     </ol>
   </section>

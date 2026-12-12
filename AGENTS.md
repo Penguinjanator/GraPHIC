@@ -8,14 +8,17 @@ This repository contains **GraPHIC** (*Graph-Captured Plasma Hybrid-Implicit Cod
 
 - `README.md` — High-level overview, benchmarks, and 3D renders
 - `HOW_TO_USE.md` — Complete human + agent setup, CLI, and Python API handbook
-- `modern/pyproject.toml` — Pure-Python `setuptools` package (`graphic-pic`)
+- `pyproject.toml` — Repository-root install and optional `studio`, `viz` and `test` dependencies
+- `modern/src/cft_revival/studio/` — Local Studio, PIC planning and dispatch, model installation, validation and retraining
+- `surrogate-models/` — [AI Twin v3 model inventory](surrogate-models/README.md#ai-twin-v3), [Python inference](surrogate-models/DATASET_CARD.md#quickstart-python-usage) and benchmark scripts
+- `MDO/` — 27D CFT geometry, campaign results and [retrospective comparisons](MDO/README.md#compare-a-cft-campaign-in-studio)
 - `modern/src/graphic/__init__.py` — Public namespace (`import graphic; from graphic.pic2d import ...`) aliasing `cft_revival.pic2d`
 - `modern/src/cft_revival/pic2d/` — Core solvers (custom hand-written `.cu` CUDA C++ hot-path kernels + NVIDIA Warp host/CUDA-graph runtime and CPU/auxiliary fallback)
 - `modern/src/cft_revival/orbit_mc/` — Bicubic magnetic-flux (`PsiBicubicField`) and SHA-256 provenance utilities
 - `modern/spec/pic2d/` — SHA-256-pinned LXCat/Phelps/Miller cross-section tables and benchmark specs
 - `modern/scripts/bench_paper_*.py` — 13 turnkey CLI benchmark runners (all support `--quick`, `--device cuda|cpu`, `--output-json`)
 - `modern/examples/README.md` — Quickstart `--quick` command table across thruster families
-- `modern/tests/pic2d/` — `1,448` automated CPU + CUDA verification tests
+- `modern/tests/pic2d/` — CPU and CUDA verification tests, including Studio integration
 - `modern/paper/` — 29-page LaTeX/PDF publication manuscript (`GraPHIC_GPU_Kinetic_Plasma_Simulation.{pdf,tex,md}`, `references.bib`, `figures/`)
 - `modern/visualization/graphic_3d_showcase.html` — Offline interactive WebGL2 3D viewer
 
@@ -24,7 +27,7 @@ This repository contains **GraPHIC** (*Graph-Captured Plasma Hybrid-Implicit Cod
 ## 2. Environment & Setup Commands
 
 ```bash
-# One-line PyPI install (no clone needed, ~1.2 MB universal pure-Python wheel)
+# Core simulator CLI from PyPI
 pip install graphic-pic
 
 # Editable install from repo root (pure Python, no CMake required)
@@ -43,6 +46,18 @@ graphic run git-optics --quick --device cuda
 ```
 
 ---
+
+### Studio and AI Twin v3
+
+Use a full checkout for Studio. The [public release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) contains five CFT/HEMPT models, normalization statistics and a separate stability classifier. The training corpus is separate.
+
+```bash
+python -m pip install -e ".[studio,test]"
+graphic models download
+graphic studio --open
+```
+
+The downloader verifies the 159 MiB bundle at `out/ai-twin-v3`. For a local smoke test, follow the [60-step CPU example](HOW_TO_USE.md#ai-twin-and-pic-validation). Set `GRAPHIC_STUDIO_DATA` to a temporary directory for automated tests to keep test runs separate from the user's history. The Validation tab scores qualified runs against the prediction saved before launch. Imported campaigns are retrospective. `graphic models retrain` creates a separate candidate from eligible episodes.
 
 ## 3. Canonical CLI Execution Pattern
 
@@ -100,11 +115,16 @@ Use these exact classes and `.run(...)` signatures (all live under `graphic.pic2
 ## 6. Verification Checklist After Any Edit
 
 ```bash
-# 1. Collection sanity (~1.5 s, expects 1,448 tests, 0 errors)
+# 1. Collection sanity (expect zero collection errors)
 pytest modern/tests/pic2d --collect-only -q
 
 # 2. Targeted tests for the module you modified
 pytest modern/tests/pic2d/test_pic2d_<module>.py -q
+
+# Studio changes
+pytest modern/tests/pic2d/test_pic2d_studio_runs.py \
+       modern/tests/pic2d/test_pic2d_studio_validation.py \
+       modern/tests/pic2d/test_pic2d_diagnostics_copilot.py -q
 
 # 3. Cross-regime GPU + CPU smoke
 pytest modern/tests/pic2d/test_pic2d_git_optics.py \

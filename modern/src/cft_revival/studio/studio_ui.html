@@ -1658,7 +1658,7 @@ function renderGuard() {
   if (state.lastFix) html += `<div class="undo"><span>Applied ${esc(state.lastFix.label)}${state.lastFix.loaded ? ` on ${esc(state.lastFix.loaded)}` : ''}<br>${esc(describeChanges(state.lastFix.changes))}</span><button type="button" class="btn sm" id="undoFix">Undo</button></div>`;
   if (!d) {
     html += state.predErr
-      ? `<div class="verdict warn"><div><h3 class="t-warn">AI Twin unavailable</h3><p>${esc(state.predErr)}</p></div></div><div class="hint">The CAD view, magnetics, run diagnostics and live PIC do not depend on the surrogate.</div>`
+      ? `<div class="verdict warn"><div><h3 class="t-warn">AI Twin unavailable</h3><p>${esc(state.predErr)}</p></div></div><div class="hint">To install the Twin, run these commands from the GraPHIC repository root in your Studio environment.<br><code>python -m pip install -e ".[studio]"</code><br><code>graphic models download</code><br>Restart Studio with <code>graphic studio --open</code>. CAD, magnetics, diagnostics and live PIC remain available without the Twin.</div>`
       : '<div class="hint">Waiting for the first prediction…</div>';
     el.innerHTML = html; return;
   }

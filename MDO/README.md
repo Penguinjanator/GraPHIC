@@ -4,6 +4,8 @@
 
 ---
 
+For the pretrained CFT/HEMPT ensemble, see [Compare a CFT campaign in Studio](#compare-a-cft-campaign-in-studio). The generic optimization and training examples below also cover other thruster families.
+
 ## 1. Architecture: 3-Stage Asynchronous Multi-Fidelity SA-MDO
 
 ```text
@@ -315,13 +317,31 @@ python MDO/scripts/launch_gcp_mdo.py fetch --manifest "out\$CAMPAIGN_ID\manifest
 
 ### 4. Train Neural Surrogates (`ufno-2d` vs `transolver`) on Fetched Episodes
 
-Works identically on **Linux, macOS, and Windows PowerShell** (replace `<campaign_id>`, e.g. `git_optics_2560_w0`):
+From the repository root, install the training dependencies. Replace `CAMPAIGN_ID` with the fetched campaign directory name, such as `git_optics_2560_w0`. Use `--device cpu` if CUDA is unavailable.
 
 ```bash
-python surrogate-models/scripts/run_shootout.py --dataset out/<campaign_id>/episodes --epochs 60 --device cuda
+python -m pip install -e ".[studio]"
+python surrogate-models/scripts/run_shootout.py --dataset out/CAMPAIGN_ID/episodes --epochs 60 --device cuda
 ```
 
 ---
+
+## Compare a CFT campaign in Studio
+
+Use this workflow for completed `cft_hempt_27d` runs with locally available results and 97 × 129 node episodes. The [public AI Twin v3](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) supplies five models and a stability classifier. Supply your own campaign data. The `git_optics` campaign above uses a different design space.
+
+From the repository root, replace `PATH_TO_CAMPAIGN` with the directory containing both `results/` and `episodes/`. Port 8766 keeps Studio separate from the MDO viewer on 8765.
+
+```bash
+python -m pip install -e ".[studio]"
+graphic models download
+graphic models compare --campaign "PATH_TO_CAMPAIGN"
+graphic studio --port 8766 --open
+```
+
+Open **Validation** and choose an **Archive** entry. The importer pairs `results/<design_id>.json` with `episodes/episode_<design_id>.npz`. It checks for successful full-duration runs (at least 9.99 µs), matching global parameters, grid shape and magnetic field. The model predicts from the recorded design and Studio compares with the saved metrics and field maps.
+
+Archive scores are retrospective and remain separate from new Studio runs. Importing a campaign does not launch PIC or add examples to the training pool. See the [Studio guide](../HOW_TO_USE.md#ai-twin-and-pic-validation) for new runs and fine-tuning.
 
 ## 7. Direct Handoff to `surrogate-models/scripts/run_shootout.py`
 
@@ -344,4 +364,4 @@ python surrogate-models/scripts/run_shootout.py \
   --output-md MDO/campaigns/git_tier0_v1/surrogate_shootout.md
 ```
 
-Once a surrogate checkpoint is saved, pass `--surrogate-ckpt <path/to/checkpoint.pt>` to `MDO/scripts/plan_campaign.py --stage active-learning` to drive subsequent Stage 2 optimization waves directly from your trained neural surrogate (with automatic fallback to the built-in pure-NumPy Matérn-3/2 RBF + kNN predictor whenever no standalone vector checkpoint is provided).
+The shootout writes benchmark reports. For active learning, `MDO/scripts/plan_campaign.py` fits a Matérn-3/2 RBF and k-nearest-neighbor predictor to the campaign ledger by default. Its optional `--surrogate-ckpt` argument expects a trusted standalone model that accepts design vectors. The AI Twin v3 checkpoints require grid inputs, so passing one to the planner triggers the ledger-based fallback. Use [Studio](#compare-a-cft-campaign-in-studio) for v3 predictions.

@@ -5,9 +5,10 @@ Entrypoints:
     graphic list
     graphic run <preset> [--quick] [--device cuda|cpu] [--steps N] [--output-json PATH]
     graphic models download
-    graphic models retrain
+    graphic models compare --campaign PATH
+    graphic models retrain [--dataset PATH] [--epochs N] [--device cpu|cuda]
     graphic diagnose <path> [--json] [--output-json PATH]
-    graphic studio [--host 127.0.0.1] [--port 8765] [--open]
+    graphic studio [--host 127.0.0.1] [--port 8765] [--gpu-port PORT] [--model-dir PATH] [--open]
 """
 
 from __future__ import annotations
@@ -387,20 +388,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_diag.add_argument("--output-json", type=str, default=None, help="Also save JSON report to file.")
     p_diag.set_defaults(func=_cmd_diagnose)
 
-    models = sub.add_parser("models", help="Install or fine-tune the Studio AI Twin.")
+    setup = (
+        'From the GraPHIC checkout, run python -m pip install -e ".[studio]", '
+        'then graphic models download and graphic studio --open.'
+    )
+    models = sub.add_parser(
+        "models", help="Install, evaluate or fine-tune the CFT/HEMPT AI Twin.", epilog=setup
+    )
     actions = models.add_subparsers(dest="action", required=True)
-    actions.add_parser("download", help="Install the SHA-256 verified public v3 bundle.")
-    compare = actions.add_parser("compare", help="Import retrospective CFT comparisons.")
-    compare.add_argument("--campaign", type=Path, required=True)
-    train = actions.add_parser("retrain", help="Fine-tune a separate five-model candidate.")
-    train.add_argument("--dataset", type=Path, help="Default: out/studio/episodes")
-    train.add_argument("--epochs", type=int, default=1)
-    train.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    actions.add_parser(
+        "download",
+        help="Install or verify the public v3 bundle (159 MiB).",
+        description="Verify the GitHub archive by SHA-256 and install five models, normalization "
+        "statistics and a stability classifier under out/ai-twin-v3. Restart Studio after installation.",
+    )
+    compare = actions.add_parser(
+        "compare",
+        help="Import retrospective CFT comparisons.",
+        description="Compare archived 27D CFT runs with v3 in Studio. Imported runs stay out of training.",
+    )
+    compare.add_argument(
+        "--campaign", type=Path, required=True, help="Directory containing results/ and episodes/."
+    )
+    train = actions.add_parser(
+        "retrain",
+        help="Fine-tune a separate five-model candidate.",
+        description="Use at least three distinct CFT designs. Review holdout loss in the candidate's "
+        "report.json before using graphic studio --model-dir PATH.",
+    )
+    train.add_argument("--dataset", type=Path, help="CFT episode directory (default out/studio/episodes).")
+    train.add_argument("--epochs", type=int, default=1, help="Passes over training data (default 1).")
+    train.add_argument("--device", choices=("cpu", "cuda"), default="cpu", help="Local device (default cpu).")
     models.set_defaults(func=_cmd_models)
 
     p_studio = sub.add_parser(
         "studio",
-        help="Launch the local-first GraPHIC Studio HTTP + SSE backend server.",
+        help="Launch GraPHIC Studio for design, PIC simulation and validation.",
+        epilog=setup,
     )
     p_studio.add_argument("--host", type=str, default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
     p_studio.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765).")

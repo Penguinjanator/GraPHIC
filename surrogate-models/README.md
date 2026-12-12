@@ -1,13 +1,54 @@
 # GraPHIC Surrogate Models
 
-Modular, apples-to-apples neural surrogate laboratory for **GraPHIC** (*Graph-Captured Plasma Hybrid-Implicit Code*). Each surrogate architecture lives in its own folder so candidate operators can be benchmarked head-to-head on identical plasma datasets, physics-aware losses, physical-unit metrics, latency, and VRAM before selecting a production architecture.
+## AI Twin v3
 
-Core GraPHIC (`modern/src/cft_revival/`) stays free of any PyTorch dependency—powered by custom hand-written CUDA C++ (`.cu`) hot-path kernels (`TileSmem2DEngine`, fused super-particle, ECsim-MG, DSMC) with NVIDIA Warp as the Python GPU memory/stream/CUDA-graph host layer and CPU/auxiliary fallback. Everything PyTorch-based lives cleanly here.
+Use the [public v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) for local predictions on 27-parameter CFT/HEMPT designs. The core simulator can run without PyTorch. The `studio` extra installs PyTorch and SciPy for inference and fine-tuning.
+
+Run these commands from the root of a current GraPHIC checkout.
+
+```bash
+python -m pip install -e ".[studio]"
+graphic models download
+graphic studio --open
+```
+
+The downloader verifies SHA-256 before installing the 159 MiB archive under `out/ai-twin-v3/`. You can rerun the command to verify the files. Inference runs locally after installation. The archive excludes the 1,926 training and validation episodes.
+
+| Directory under `out/ai-twin-v3/` | Model checkpoints | Other files |
+| --- | --- | --- |
+| `surrogate_s4a_clean_log10_ft/` | `ufno-2d.pt` and `transolver.pt`, both fine-tuned | `norm_stats.npz` and `stability_classifier.pt` |
+| `surrogate_s4a_clean_log10_scratch/` | `ufno-2d.pt`, `transolver.pt` and `transolver-xl.pt`, all trained from scratch | `norm_stats.npz` |
+
+Each member predicts thrust, anode current, divergence and wall erosion. The loader derives specific impulse, anode efficiency and wall lifetime. The separate classifier estimates the probability of passing the campaign stability check. Ensemble spread measures disagreement among the five members. They can agree and still miss the PIC measurement.
+
+- [Run Python inference on a bundled design](DATASET_CARD.md#quickstart-python-usage).
+- [Run PIC and inspect Validation](../HOW_TO_USE.md#ai-twin-and-pic-validation). Studio freezes a prediction before starting the solver.
+- [Compare a completed CFT campaign](../MDO/README.md#compare-a-cft-campaign-in-studio). Imported results remain separate from training.
+
+### Fine-tune a candidate
+
+Qualified Studio runs produce `out/studio/episodes/episode_<job_id>.npz`. The training command needs at least three distinct designs. It holds out about 20% of designs (at least one), keeping repeated runs of a design together. Each member starts from its v3 weights.
+
+```bash
+graphic models retrain --epochs 1 --device cpu
+```
+
+Use `--device cuda` for a local NVIDIA GPU. To choose another dataset, pass `--dataset PATH` pointing directly to the episode directory. Every `.npz` there must follow the [CFT schema](DATASET_CARD.md#original-corpus-tensor-schema) with four `fundamental_objectives`. Supported grids are 97 × 129 nodes or Studio’s 49 × 65 nodes with `params_json`.
+
+Review each member’s before and after holdout loss in `report.json` in the printed candidate directory. A three-design run only verifies the workflow. To test independent designs, replace `CANDIDATE_DIR` with the printed directory and launch a second Studio instance.
+
+```bash
+graphic studio --model-dir "CANDIDATE_DIR" --port 8766 --open
+```
+
+The original weights, normalization and stability classifier remain unchanged.
 
 ## Folder Structure
 
 ```text
 surrogate-models/
+├── graphic_foundation_loader.py # Five-model v3 inference and episode loading
+├── DATASET_CARD.md             # Corpus schema, evaluation and Python example
 ├── common/                     # Shared contracts, heads, losses, multi-fidelity DAG, benchmark harness
 │   ├── contracts.py            # SurrogateBatch (2D grids + 2D/3D point clouds) & SurrogateOutput
 │   ├── heads.py                # GlobalParamFiLM + DualPoolObjectiveHead (masked Avg + Max)
@@ -24,6 +65,7 @@ surrogate-models/
 │   ├── model.py
 │   └── README.md
 ├── scripts/
+│   ├── package_studio_models.py # Build the GitHub inference archive from local training outputs
 │   ├── run_shootout.py         # Steady-state head-to-head benchmark CLI across all discovered methods
 │   ├── run_dynamic_shootout.py # Open-loop macro-step dynamic rollout shootout (breathing/spoke/throttle transients)
 │   └── export_graphic_dataset.py  # Converts GraPHIC .npz/.json snapshots into canonical shards
@@ -31,12 +73,14 @@ surrogate-models/
     └── test_surrogate_models.py   # Automated verification suite
 ```
 
-## Quickstart
+## Benchmark commands
+
+The scripts train architectures from scratch and write evaluation reports. Without `--dataset`, the two shootouts use synthetic data. Install the `studio` extra and run these commands from the repository root. No model download is required.
 
 ### 1. Run the Head-to-Head Shootout (`ufno-2d` vs. `transolver`)
 ```bash
-# Quick smoke shootout on parametric stretched-grid 2D-rz plasma benchmark
-python surrogate-models/scripts/run_shootout.py --quick --device cuda
+# Short CPU check on synthetic 2D plasma grids
+python surrogate-models/scripts/run_shootout.py --quick --device cpu --epochs 1 --num-samples 12
 
 # Longer comparison with JSON + Markdown reports
 python surrogate-models/scripts/run_shootout.py \
@@ -59,7 +103,9 @@ python surrogate-models/scripts/run_dynamic_shootout.py \
     --output-md out/dynamic_shootout.md
 ```
 
-### 3. Export Real GraPHIC Simulation Outputs
+### 3. Export GraPHIC snapshots for benchmarking
+
+Replace `out/graphic_runs/` with your snapshot directory. The exporter can fill missing fields with defaults, so check inputs before interpreting scores. It omits `fundamental_objectives`. Keep original CFT episodes for v3 fine-tuning.
 ```bash
 python surrogate-models/scripts/export_graphic_dataset.py \
     --input-dir out/graphic_runs/ \
@@ -72,8 +118,11 @@ python surrogate-models/scripts/run_shootout.py \
     --device cuda
 ```
 
-### 3. Run Verification Tests
+### 4. Run Verification Tests
+
+Install the test extra alongside Studio.
 ```bash
+python -m pip install -e ".[studio,test]"
 pytest surrogate-models/tests/test_surrogate_models.py -v
 ```
 

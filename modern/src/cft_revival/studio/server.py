@@ -1,19 +1,23 @@
 """Local-first HTTP + SSE backend for ``graphic studio``.
 
-Zero heavy web-framework dependencies: built purely on Python stdlib
-``http.server.ThreadingHTTPServer`` so it works out of the box with
-``pip install graphic-pic``.
+The server uses ``http.server.ThreadingHTTPServer``. For CFT/HEMPT inference,
+install ``.[studio]`` from the full repository and run ``graphic models download``
+before starting Studio. See HOW_TO_USE.md for the validation workflow.
 
 Endpoints:
-  GET  /                         Minimal status placeholder or ``studio_ui.html`` if present
+  GET  /                         Studio workbench or backend status page
   GET  /api/health               Engine version, CUDA/MPS/CPU status, surrogate & champion info
   GET  /api/presets              Verified champion thruster designs (disk + bundled fallback)
   POST /api/predict              Stage 4A v3 5-model ensemble + P(stable) + 2D fields + pre-PIC audit
   POST /api/diagnose             Autonomous physics diagnostic copilot (``diagnose_run``)
   POST /api/sim/plan             Preview physical duration, step count and wall time
+  POST /api/sim/check            Check Vertex AI or forwarded CUDA access
+  GET  /api/sim/active           List current jobs for reconnecting clients
   POST /api/sim/start            Dispatch local, tunneled CUDA or Vertex AI PIC
   GET  /api/sim/stream?job_id=.. Server-Sent Events (SSE) live telemetry + 2D field snapshots
   POST /api/sim/stop             Cancel a running simulation job
+  GET  /api/validation           List saved run summaries
+  GET  /api/validation?job_id=.. Read one saved prediction and its PIC comparison
 """
 
 from __future__ import annotations
@@ -258,7 +262,11 @@ _PLACEHOLDER_HTML = """<!doctype html>
     <li><code>GET</code> <a href="/api/presets">/api/presets</a> — Verified Clean v2 champion presets</li>
     <li><code>POST /api/predict</code> — Stage 4A v3 5-model ensemble + calibrated P(stable) + 2D fields</li>
     <li><code>POST /api/diagnose</code> — Autonomous physics diagnostic copilot</li>
-    <li><code>POST /api/sim/start</code> — Launch live quick PIC simulation</li>
+    <li><code>POST /api/sim/plan</code> — Preview step count and wall time</li>
+    <li><code>POST /api/sim/check</code> — Check remote access</li>
+    <li><a href="/api/sim/active"><code>GET /api/sim/active</code></a> — List active jobs</li>
+    <li><code>POST /api/sim/start</code> — Start local or remote PIC</li>
+    <li><a href="/api/validation"><code>GET /api/validation</code></a> — List saved comparisons or append <code>?job_id=...</code> for one report</li>
     <li><code>GET /api/sim/stream?job_id=...</code> — Live Server-Sent Events (SSE) telemetry &amp; 2D field snapshots</li>
     <li><code>POST /api/sim/stop</code> — Stop a running simulation job</li>
   </ul>
@@ -1791,7 +1799,8 @@ def run_studio_server(
     bound_host, bound_port = server.server_address[:2]
     url = f"http://{bound_host}:{bound_port}/"
     print(f"GraPHIC Studio v{ENGINE_VERSION} listening on {url}")
-    print("  Endpoints: /api/health  /api/presets  /api/predict  /api/diagnose  /api/sim/start  /api/sim/stream")
+    print("  Studio API  /api/health  /api/presets  /api/predict  /api/diagnose  /api/validation")
+    print("  PIC API     /api/sim/plan  /api/sim/check  /api/sim/start  /api/sim/active  /api/sim/stream  /api/sim/stop")
     print("  Press Ctrl+C to stop.")
     if open_browser:
         try:

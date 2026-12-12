@@ -8,35 +8,38 @@ This guide is written for **both humans and AI agents** so you can install, veri
 
 ---
 
+For **Studio and the five pretrained models**, go to [AI Twin and PIC validation](#ai-twin-and-pic-validation). For **local CUDA, Vertex AI or an SSH tunnel**, see [Studio PIC runs](#studio-pic-runs-from-a-local-desktop).
+
 ## 1. Prerequisites
 
 | Component | Recommended (Production GPU) | Minimum (CPU / Smoke Testing) |
 | :--- | :--- | :--- |
 | **OS** | Linux (Ubuntu 22.04+) or Windows 10/11 | Linux, Windows, or macOS |
 | **Python** | 3.10 – 3.12 | 3.10+ |
-| **GPU** | NVIDIA CUDA GPU (RTX 3090/4090/5090, L4, A100, H100; CUDA 12+) | None required (`--device cpu` uses compiled LLVM Warp kernels) |
+| **GPU** | NVIDIA CUDA GPU (RTX 3090/4090/5090, L4, A100, H100; CUDA 12+) | None required for CPU inference or quick CPU PIC runs |
 | **Core Packages** | `numpy>=1.24,<3`, `warp-lang>=1.14,<2` | `numpy>=1.24,<3`, `warp-lang>=1.14,<2` |
+| **AI Twin** | Source checkout with `.[studio]`, PyTorch and SciPy | Same installation on CPU or Apple Silicon, no cloud account required |
 | **Optional** | `matplotlib`, `scipy` (figures), `pytest` (tests), `nvcc` (compiles custom native CUDA C++ `.cu` hot-path kernels: `TileSmem2DEngine`, super-particle, ECsim-MG, DSMC) | `pytest>=8` |
 
 ---
 
 ## 2. Quick Install & Verification
 
-### Option 1: One-Line `pip install` from PyPI (Recommended — No Clone Needed)
+### Option 1 · Core simulator CLI from PyPI
 
 GraPHIC is published on PyPI as a lightweight (~1.2 MB) universal pure-Python wheel bundling all SHA-256-pinned cross sections and custom CUDA C++ `.cu` kernel sources:
 
 ```bash
-pip install graphic-pic
+python -m pip install graphic-pic
 
 # Verify GPU visibility, bundled cross sections, and CLI presets
 graphic info
 
-# Run a 1-second GPU simulation right away
-graphic run git-optics --quick --device cuda
+# Run a short CPU check. Use --device cuda for an NVIDIA GPU.
+graphic run git-optics --quick --device cpu
 ```
 
-### Option 2: Editable Clone (For Running Full Paper Scripts, Tests & 3D Showcase)
+### Option 2 · Source checkout for benchmarks, tests and visualization
 
 **Linux / macOS (`bash`):**
 ```bash
@@ -54,15 +57,21 @@ pip install -e ".[viz,test]"
 
 ### AI Twin and PIC validation
 
-Use a source checkout. The Studio workflow needs the model architectures and CFT design builder in this repository. From the repository root, install the dependencies and download the [public AI Twin v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3).
+Studio uses the model architectures in `surrogate-models/` and the design builder in `MDO/`. Use the full repository for the [public v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). Run these commands in a fresh Python environment on Linux, macOS or Windows PowerShell. Skip the clone and directory change if you are already at the root of an up-to-date checkout.
 
 ```bash
+git clone https://github.com/terrorproforma/GraPHIC.git
+cd GraPHIC
 python -m pip install -e ".[studio]"
 graphic models download
 graphic studio --open
 ```
 
-The downloader checks the 159 MiB archive against a pinned SHA-256 before installing under `out/ai-twin-v3`. Running it again checks the installed files. The release contains two fine-tuned models, three trained from scratch, both sets of normalization statistics and the separate stability classifier. Training data and user runs stay out of the release. Studio prefers the downloaded bundle, falls back to existing local v3 training outputs and supports an explicit `--model-dir`. Restart Studio after installing weights.
+**First check without cloud charges.** Open [Studio](http://127.0.0.1:8765/). Select `cv2_v3p_05`, wait for the five models to load and change the anode voltage. Open the settings next to **Stop** and select CFT/HEMPT, local CPU and quick mode. At Δt = 8 ps, a duration of 0.00048 µs gives 60 steps. Run PIC and open **Validation**. Expect transient maps and blank steady-state scores. This checks the workflow in a short run.
+
+For a scriptable inference check, see the [Python example](surrogate-models/DATASET_CARD.md#quickstart-python-usage). The [model guide](surrogate-models/README.md#ai-twin-v3) lists the files and the [campaign guide](MDO/README.md#compare-a-cft-campaign-in-studio) covers importing existing results.
+
+The downloader checks the 159 MiB archive against a pinned SHA-256 before installing under `out/ai-twin-v3`. Running it again checks the installed files. The release contains two fine-tuned models, three trained from scratch, both sets of normalization statistics and the separate stability classifier. Training data and user runs stay out of the release. Studio uses `--model-dir` when specified. Otherwise it looks in `out/ai-twin-v3` and uses local v3 training outputs under `out/` only if that directory is absent. Restart Studio after installing weights.
 
 **Design and simulate.** Change a CFT/HEMPT design in the inspector. The Twin runs locally on CUDA, Apple MPS plus CPU, or CPU. Starting PIC freezes the exact 27 inputs, ensemble prediction, field grids and member spread before dispatch. Changing the editor later leaves this record intact. Without weights, PIC can still run and collect eligible data. The Twin does not cover SPT-100.
 
@@ -70,18 +79,30 @@ The downloader checks the 159 MiB archive against a pinned SHA-256 before instal
 
 The maps share a scale for the two sources and use a zero-centered scale for Twin minus PIC. They compare potential and log₁₀ electron density at common plasma nodes. The 97 × 129 Twin grid is sampled at matching PIC coordinates, usually 49 × 65 on CUDA and 25 × 33 in CPU quick mode. Hover to inspect values. Coarse PIC resolution can contribute to discrepancies.
 
-**Read convergence.** The worker samples exit momentum and net anode charge at 0.5 µs intervals and completion. The default screening heuristic requires a completed, non-quick run of at least 10 µs, populated plume and exit, available erosion, valid potential and field diagnostics, and ≤20% change in mean thrust and current between the last two 2 µs windows, relative to the larger mean. It also excludes weak beams, current-floor values and efficiencies outside (0, 100]%. This is a screening rule, not proof of steady state. Accepted runs use the campaign post-ignition integrator with plume transit delay for current. Field averages cover the final 1 µs for potential, densities and electron temperature. Ion velocities use the final state. Short runs display transient maps without scoring against steady-state targets.
+**Read convergence.** The worker samples exit momentum and net anode charge at 0.5 µs intervals and completion. At 8 ps, reaching 10 µs takes 1,250,000 steps, so use a GPU for this check. The default screening heuristic requires a completed, non-quick run of at least 10 µs, populated plume and exit, available erosion, valid potential and field diagnostics, and ≤20% change in mean thrust and current between the last two 2 µs windows, relative to the larger mean. It also excludes weak beams, current-floor values and efficiencies outside (0, 100]%. Passing this screen alone cannot establish physical convergence. Accepted runs use the campaign post-ignition integrator with plume transit delay for current. Field averages cover the final 1 µs for potential, densities and electron temperature. Ion velocities use the final state. Short runs display transient maps without scoring against steady-state targets.
 
-**History and training.** Local records live under `out/studio`, configurable with `GRAPHIC_STUDIO_DATA`. GET `/api/validation` lists saved summaries and GET `/api/validation?job_id=<id>` returns a report. Accuracy uses the latest qualified run per design and model bundle. To review existing full-duration 27D campaigns, run `graphic models compare --campaign PATH` with paired `results/*.json` and `episodes/episode_*.npz` files. These retrospective predictions have a separate accuracy summary and never enter the training pool.
+#### Run history and retraining
+
+Studio stores reports under `out/studio/runs` and summaries under `out/studio/index`. Set `GRAPHIC_STUDIO_DATA` before starting Studio and use the same value for `graphic models compare` and `graphic models retrain` to change the data root. Validation uses the latest qualified run per design and model bundle. [Imported campaigns](MDO/README.md#compare-a-cft-campaign-in-studio) have separate retrospective scores and never enter the training pool.
 
 Qualified new runs automatically append native-grid episodes to `out/studio/episodes`. Once there are at least three distinct designs, train and review a separate candidate.
 
 ```bash
 graphic models retrain --epochs 1 --device cpu
-graphic studio --model-dir out/studio/candidates/CANDIDATE_ID --port 8766
+graphic studio --model-dir out/studio/candidates/CANDIDATE_ID --port 8766 --open
 ```
 
-Replace `CANDIDATE_ID` with the printed directory name. Use `--device cuda` on an available CUDA machine. Fine-tuning starts from v3, groups repeated designs for a deterministic holdout, and trains each member against measured targets only. Coarse-grid episodes use canonical geometry inputs with model outputs sampled on the native nodes. The classifier and normalization remain fixed. Check each member’s before/after holdout loss in `report.json`, then evaluate on independent PIC designs before adopting a candidate. The minimum dataset size only supports a pipeline check. No candidate is promoted automatically.
+Replace `out/studio/candidates/CANDIDATE_ID` with the candidate path printed by the training command. Use `--device cuda` on an available CUDA machine. Fine-tuning starts from v3, groups repeated designs for a deterministic holdout, and trains each member against measured targets only. Coarse-grid episodes use canonical geometry inputs with model outputs sampled on the native nodes. The classifier and normalization remain fixed. Check each member’s before/after holdout loss in `report.json`, then evaluate on independent PIC designs before adopting a candidate. The minimum dataset size only supports a pipeline check. No candidate is promoted automatically.
+
+#### Troubleshooting the Twin
+
+| Symptom | What to check |
+| --- | --- |
+| `graphic models` is missing | Activate the environment used for the editable install. Run `python -m graphic models --help` in that environment. Upgrade the checkout and reinstall `.[studio]` if needed. |
+| Studio shows “AI Twin unavailable” | Run `graphic models download` in the checkout, then restart the server. Check `torch_available` and `surrogate.checkpoints_present` at [local health](http://127.0.0.1:8765/api/health). |
+| Download or verification fails | Check access to the [release assets](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). If installed files fail verification, move `out/ai-twin-v3` aside and rerun the downloader. Keep any locally trained models separate. |
+| Validation shows no scores | Check the run status and the convergence reason. Short or interrupted runs cannot supply steady-state scores. A run without a frozen prediction cannot supply prediction errors. |
+| The campaign viewer is already using port 8765 | Run `graphic studio --port 8766 --open`. |
 
 ### Studio PIC runs from a local desktop
 
@@ -89,7 +110,7 @@ From the repository checkout, start `graphic studio` and open [Studio](http://12
 
 - **Local CPU** supports short checks up to 10,000 steps. Start with the default 60-step quick case. **Local CUDA** requires a CUDA device visible to NVIDIA Warp. Apple MPS accelerates the AI Twin only.
 - **GCP · Vertex AI Spot** runs a new, billable single-GPU job on the project's existing Vertex infrastructure. Sign in with `gcloud auth login` and select **Check access** to check read access to Vertex and GCS. This check allocates no GPU and does not verify launch quota. Choose A100 or H100 and a runtime cap in minutes. Confirm the launch after reviewing the project and settings. Studio uses the project, bucket and pinned image from [the campaign launcher](MDO/gcp/campaign_launcher.py) in `us-central1`. Each job uploads the solver and design and writes the latest available field snapshot under `gs://<bucket>/studio/<job_id>/`. Existing campaigns are independent. Spot capacity can be interrupted. Studio does not automatically resubmit jobs.
-- **GPU VM · SSH tunnel** connects to an existing CUDA machine running the same Studio version. Run `graphic studio --host 127.0.0.1 --port 8765` from the checkout on the VM. On your desktop, use the commands below in separate terminals. Replace `INSTANCE` and `ZONE` with the Compute Engine VM name and zone. Keep the tunnel open. Local AI Twin inference and diagnostics remain on the desktop.
+- **GPU VM · SSH tunnel** connects to an existing CUDA machine running the same Studio version. Run `graphic studio --host 127.0.0.1 --port 8765` from the checkout on the VM. On your desktop, use the commands below in separate terminals. Replace `INSTANCE` and `ZONE` with the Compute Engine VM name and zone. Keep the tunnel open. The desktop records the prediction before sending the design to the VM. The VM can run PIC without model weights.
 
 ```bash
 gcloud compute ssh INSTANCE --zone ZONE -- -N -L 127.0.0.1:18765:127.0.0.1:8765
@@ -100,7 +121,24 @@ For CFT on a Vertex A100, the wall estimate includes a rough allowance from one 
 
 Refreshing Studio reattaches to a running job while the local server stays up. Closing a tab leaves the solver running. Use **Stop** to request cancellation. If your local server is lost, check the job ID in the Vertex console or run `gcloud ai custom-jobs list --region us-central1` and look for `graphic-studio-<job_id>`. **Export Design JSON** includes the run plan, remote ID and last received frame.
 
-For automation, `POST /api/sim/plan` previews the same JSON used by `POST /api/sim/start`. Supply either `steps` or `duration_us` with `dt_ps` (or `dt_s`). Remote start, check and stop requests require local access with the `X-Studio-Cloud: 1` header. A preview request never submits a job.
+#### Studio API
+
+| Request | Result |
+| --- | --- |
+| `GET /api/health` | Check runtime, GPU availability and model installation |
+| `GET /api/presets` | Available designs with their full parameter sets and reference PIC metrics |
+| `POST /api/predict` | Submit `{"preset_id":"cv2_v3p_05"}` or `{"params":{...}}` for local inference. Send the full edited parameter set to reproduce a design. |
+| `POST /api/diagnose` | Analyze an existing simulation result by supplying a file path or a run object |
+| `POST /api/sim/plan` | Preview steps, simulated duration and estimated wall time without submitting a job |
+| `POST /api/sim/check` | Check remote access with `{"device":"vertex"}` or `{"device":"tunnel"}` without launching a GPU |
+| `POST /api/sim/start` | Start the requested simulation and return the job ID and stream URL |
+| `GET /api/sim/active` | List active jobs on this Studio server |
+| `GET /api/sim/stream?job_id=<id>` | Stream phases, frames and completion events |
+| `POST /api/sim/stop` | Request cancellation with `{"job_id":"<id>"}` |
+| `GET /api/validation` | List saved summaries |
+| `GET /api/validation?job_id=<id>` | Read the saved prediction and, after completion, the comparison report |
+
+Use `preset` for simulation requests and `preset_id` for predictions. Plan and start accept the same JSON. For a fixed step count, supply `steps`. For a physical duration, supply `duration_us` and exactly one of `dt_ps` or `dt_s`. Remote start, check and stop requests require local access with the `X-Studio-Cloud: 1` header. The following example previews 2,000 steps with `POST /api/sim/plan`. Sending it to `/api/sim/start` would incur cloud charges.
 
 ```json
 {"preset":"cv2_v3p_05","device":"vertex","gpu":"a100","timeout_min":10,"dt_ps":8,"duration_us":0.016}
@@ -113,7 +151,7 @@ For automation, `POST /api/sim/plan` previews the same JSON used by `POST /api/s
 graphic info
 graphic list
 
-# 2. Run a 25-second GPU + CPU verification smoke test (from a repo clone)
+# 2. Run the smoke tests from a checkout with the test extra installed
 pytest modern/tests/pic2d/test_pic2d_git_optics.py modern/tests/pic2d/test_pic2d_electrospray_p3m.py -q
 ```
 
@@ -369,10 +407,10 @@ python modern/scripts/gcp_fanout.py batch \
 
 ## 8. Running the Verification Test Suite
 
-GraPHIC ships with **1,448 automated CPU + CUDA tests** under `modern/tests/pic2d/`:
+Run the verification suite from the repository root with the `test` extra installed.
 
 ```bash
-# Collect all 1,448 tests without executing (~1.5 s)
+# Collect CPU and CUDA tests without executing them
 pytest modern/tests/pic2d --collect-only -q
 
 # Fast targeted verification across thruster families (~1 min on GPU)

@@ -6,12 +6,34 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](modern/pyproject.toml)
 [![Custom CUDA C++ & Warp](https://img.shields.io/badge/GPU-Custom%20CUDA%20C%2B%2B%20%2B%20Warp-76b900.svg)](modern/pyproject.toml)
-[![Verification Tests](https://img.shields.io/badge/PIC2D%20Tests-1%2C448%20tests-0b7a0b.svg)](modern/tests/pic2d)
+[![AI Twin v3](https://img.shields.io/badge/AI%20Twin-v3%20%C2%B7%20159%20MiB-0b7a0b.svg)](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3)
+
+## GraPHIC Studio and the AI Twin
+
+Predict a CFT/HEMPT design locally, then compare the prediction with a kinetic PIC simulation. The [AI Twin v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) includes five trained models, their normalization statistics and a separate stability classifier. The 159 MiB download excludes training episodes.
+
+Start in a fresh Python environment. If you already have a current checkout, run the last three commands from its root.
 
 ```bash
-pip install graphic-pic
+git clone https://github.com/terrorproforma/GraPHIC.git
+cd GraPHIC
+python -m pip install -e ".[studio]"
+graphic models download
+graphic studio --open
+```
+
+Open [Studio](http://127.0.0.1:8765/), choose a design and edit a parameter. The Twin runs locally on CPU, Apple MPS with CPU, or CUDA. **Run PIC** saves the design and prediction before the solver starts. **Validation** shows field maps, residuals and convergence. Qualifying runs also show performance errors and supply local training episodes. Cloud GPU runs are optional and billable.
+
+[First run and troubleshooting](HOW_TO_USE.md#ai-twin-and-pic-validation) · [Python inference](surrogate-models/DATASET_CARD.md#quickstart-python-usage) · [Model files and fine-tuning](surrogate-models/README.md#ai-twin-v3)
+
+### Core simulator from PyPI
+
+The simulator CLI can run benchmarks without a checkout. This example uses CPU. On an NVIDIA GPU, replace `--device cpu` with `--device cuda`. For the AI Twin, use the source installation above.
+
+```bash
+python -m pip install graphic-pic
 graphic info
-graphic run git-optics --quick --device cuda
+graphic run git-optics --quick --device cpu
 ```
 
 > **Quickstart & AI Agent Docs:** Read [`HOW_TO_USE.md`](HOW_TO_USE.md) for the complete setup, CLI benchmark, and verified Python API guide, and [`AGENTS.md`](AGENTS.md) for the machine-scannable AI coding-agent contract.
@@ -54,7 +76,9 @@ Powered by GraPHIC `v1.1.0` across multi-region **NVIDIA H100 GPUs** with **zero
 
 - **26D Beveled/Halbach Frontier & Causal A/B:** Freeing magnet inner bevels and Halbach tilts captures **`70.0%`** (`14/20`) of the joint pre-boundary grounded ($\phi_{p85} \le 160\,\mathrm{V}$) 4D steady-state Pareto front. Exact matched-bore COTS twins prove **`2.2×–9.0×` higher efficiency** and up to **`-16.3°` tighter plumes** from magnet bevels & Halbach tilts alone, while zero-parameter 3D3V sign-off (`40k` steps, `128k` pairs, `10⁻²¹–10⁻²³` Poisson residual) confirms self-consistent emergent $\alpha_{\mathrm{eff}} = 0.032\text{–}0.123$ squarely inside the Clean v2 ECDI band (`[0.008, 0.16]`) and **`-33%` lower exit-cusp turbulent leakage** than 16D COTS rings.
 - **Stage 4A `1,926`-Episode Scaling & Physics-Clean v3 Conservation Surrogates:** Grounding-balanced 27D active learning hits **`70.5%` grounded-plume yield** across `300–700 V` (**`3.9×`** 27D Sobol, **`6.4×`** 17D COTS). Pairing closed far-field boundary thrust $T_{\mathrm{exit}}$ with parameter-free ballistic plume-TOF retarded $I_a(t - \tau_{\mathrm{plume}})$ lifts within-run $\mathrm{corr}(I_a, T_{\mathrm{exit}})$ from `0.665 → 0.848`. Training a 5-model **v3** Deep Ensemble (`U-FNO`, `Transolver`, `Transolver-XL`) purely on the **4 fundamental observables** $[T_{\mathrm{exit}}, I_a, \theta_{90}, \dot{e}_{\mathrm{wall}}]$ with multi-decade $\log_{10}(\dot{e}_{\mathrm{wall}} + 10^{-4})$ erosion scaling and **exact analytical conservation laws** ($I_{\mathrm{sp},a}$, $\eta_a$, uncapped $t_{\mathrm{wall}}/\dot{e}_{\mathrm{wall}}$) reaches held-out 95%-inlier **$R^2 = 0.909$** on $\theta_{90}$ (`±1.79°` MedAE), **`0.878`** on wall life (`±0.45 khr` MedAE, `91.2%` `≥5 khr` accuracy), **`0.873`** on $I_a$ (`±0.18 A`), **`0.845`** on thrust (`±1.20 mN`), and **`0.712`** on $\eta_a$ (`±2.01%`), paired with a calibrated pre-PIC **`P(stable)` guard classifier** (**`0.818` blind ROC-AUC**, `100%` pass rate at `P ≥ 0.85`).
-- **Blind Prospective Verification & New Record Champion (`cv2_v3p_05`):** Pre-registered zero-PIC v3 screening (`8,192` unseen 27D designs) confirmed blind full-duration `15 µs` PIC parity across `332–661 V` (**$\theta_{90}\ R^2 = 0.872$**, `±1.57°` MedAE, `9/11` grounded, `90.9%` `≥5/10 khr` accuracy), discovered new all-time efficiency champion **`cv2_v3p_05`** (`401 V` $\mathrm{Al_2O_3}$: **`48.4%` $\eta_a$**, **`94.0 khr`**, **`42.2°`**, `12.0 mN`; fresh-seed `400 V` repeat **`40.8%` / `98.4 khr` / `42.7°`**; throttling cleanly to **`42.4%` $\eta_a$ / `2,993 s` $I_{\mathrm{sp}}$ / `24.8 khr`** at `700 V`), and passed **`3/3` zero-parameter 3D3V azimuthal sign-offs** ($\alpha_{\mathrm{eff,cusp}} = 0.059\text{–}0.097$).
+- **Blind Prospective Verification & New Record Champion (`cv2_v3p_05`):** Pre-registered zero-PIC v3 screening (`8,192` unseen 27D designs) was followed by full-duration `15 µs` PIC runs across `332–661 V` (**$\theta_{90}\ R^2 = 0.872$**, `±1.57°` MedAE, `9/11` grounded, `90.9%` `≥5/10 khr` accuracy), discovered new all-time efficiency champion **`cv2_v3p_05`** (`401 V` $\mathrm{Al_2O_3}$: **`48.4%` $\eta_a$**, **`94.0 khr`**, **`42.2°`**, `12.0 mN`; fresh-seed `400 V` repeat **`40.8%` / `98.4 khr` / `42.7°`**; throttling cleanly to **`42.4%` $\eta_a$ / `2,993 s` $I_{\mathrm{sp}}$ / `24.8 khr`** at `700 V`), and passed **`3/3` zero-parameter 3D3V azimuthal sign-offs** ($\alpha_{\mathrm{eff,cusp}} = 0.059\text{–}0.097$).
+
+The reported benchmark scores summarize a group of designs. For `cv2_v3p_05`, the released ensemble predicts **6.63 mN** of thrust, while the reference PIC run measured **12.01 mN**. Use PIC to check individual designs. The [model card](surrogate-models/DATASET_CARD.md) explains how to interpret ensemble spread.
 
 **Strict `1:1` mm-per-mm Real H100 Plasma Timelapse — Clean v2 26D Grand Champion (`cv2_26d_s2_163`, `L = 57.4 mm`, $\mathrm{Al_2O_3}$, `44.8% η`, `54.3 khr`, `0 → 14.4 µs`, with Beveled/Halbach Magnet Frustums, $\mathbf{M}$ Vectors & Directional $\mathbf{B}$-Field Streamlines):**
 
@@ -266,18 +290,6 @@ Every volumetric plasma cloud, magnetic flux ribbon, and discrete electrospray i
 
 ---
 
-## GraPHIC Studio and the AI Twin
-
-Download the [five-model AI Twin v3 ensemble](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) for CFT/HEMPT designs. From a cloned checkout, run the following commands.
-
-```bash
-python -m pip install -e ".[studio]"
-graphic models download
-graphic studio --open
-```
-
-Studio saves a prediction before each CFT simulation. Open **Validation** to compare the actual run with the prediction, inspect residual maps and review the convergence checks. Qualified runs are saved locally for optional fine-tuning. See the [Studio guide](HOW_TO_USE.md#ai-twin-and-pic-validation).
-
 ## Quickstart
 
 ```bash
@@ -286,7 +298,7 @@ cd GraPHIC
 python -m pip install -e ".[viz,test]"
 ```
 
-Run automated verification suites (**`1,448` automated CPU & CUDA tests**):
+Run the CPU and CUDA verification suite.
 
 ```bash
 pytest modern/tests/pic2d -v
@@ -321,7 +333,7 @@ Python imports work via either `graphic` or the underlying `cft_revival` namespa
 import graphic
 from graphic.pic2d.annular_hall import build_spt100_pic_config
 from graphic.pic2d.landmark_penning_2d import LandmarkPenning2DConfig, LandmarkPenning2DSolver
-from graphic.pic2d.electrospray_p3m import ElectrosprayP3MConfig, ElectrosprayP3MEngine
+from graphic.pic2d.electrospray_p3m import ElectrosprayConfig, ElectrosprayP3MSimulation, P3MConfig
 ```
 
 ---
