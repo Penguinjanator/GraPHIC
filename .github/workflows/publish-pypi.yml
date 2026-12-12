@@ -45,11 +45,11 @@ jobs:
           [[ "$WHEEL_SHA" =~ ^[a-f0-9]{64}$ && "$SDIST_SHA" =~ ^[a-f0-9]{64}$ ]]
           mkdir dist
           cd dist
-          wheel="graphic_pic-§{VERSION}-py3-none-any.whl"
-          sdist="graphic_pic-§{VERSION}.tar.gz"
+          wheel="graphic_pic-${VERSION}-py3-none-any.whl"
+          sdist="graphic_pic-${VERSION}.tar.gz"
           for file in "$wheel" "$sdist"; do
             curl --fail --silent --show-error --location --proto '=https' --retry 3 \
-              "https://github.com/§{GITHUB_REPOSITORY}/releases/download/v§{VERSION}/$file" -o "$file"
+              "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/$file" -o "$file"
           done
           printf '%s  %s\n' "$WHEEL_SHA" "$wheel" "$SDIST_SHA" "$sdist" | sha256sum --check -
       - name: Publish with PyPI Trusted Publishing
