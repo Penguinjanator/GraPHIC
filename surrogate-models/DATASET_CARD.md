@@ -60,7 +60,7 @@ The numbers above describe the original evaluation. Studio reports mean absolute
 Install the GraPHIC 1.2.0 wheel and download the models in a fresh Python environment. This example needs no checkout, web server or PIC simulation. The `studio` extra adds PyTorch. SciPy ships with the core package.
 
 ```bash
-python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
+python -m pip install --upgrade "graphic-pic[studio]"
 graphic models download
 ```
 

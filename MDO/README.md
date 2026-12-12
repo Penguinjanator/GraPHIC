@@ -333,7 +333,7 @@ Use this workflow for completed `cft_hempt_27d` runs with locally available resu
 Install the 1.2.0 wheel without cloning the repository, or keep your existing editable Studio installation. Replace `PATH_TO_CAMPAIGN` with the directory containing both `results/` and `episodes/`. Port 8766 keeps Studio separate from the MDO viewer on 8765.
 
 ```bash
-python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
+python -m pip install --upgrade "graphic-pic[studio]"
 graphic models download
 graphic models compare --campaign "PATH_TO_CAMPAIGN"
 graphic studio --port 8766 --open

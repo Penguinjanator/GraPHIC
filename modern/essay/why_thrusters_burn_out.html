@@ -1881,10 +1881,10 @@
     <p>
       Try a CFT/HEMPT design on your computer with the <a href="https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3">public AI Twin v3 release</a>.
       The 159 MiB download includes five trained models, normalization statistics and a stability classifier. Training episodes and campaign results are separate.
-      Install the <a href="https://github.com/terrorproforma/GraPHIC/releases/tag/v1.2.0">GraPHIC 1.2.0 wheel</a> in a fresh Python 3.10+ environment. You can run Studio without cloning the repository.
+      Install the <a href="https://pypi.org/project/graphic-pic/">GraPHIC package from PyPI</a> in a fresh Python 3.10+ environment. You can run Studio without cloning the repository.
     </p>
 
-<pre class="cli"><span class="pr"></span>python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
+<pre class="cli"><span class="pr"></span>python -m pip install --upgrade "graphic-pic[studio]"
 <span class="pr"></span>graphic models download
 <span class="pr"></span>graphic studio --open</pre>
 

@@ -28,7 +28,7 @@ This repository contains **GraPHIC** (*Graph-Captured Plasma Hybrid-Implicit Cod
 
 ```bash
 # Core simulator CLI from PyPI
-pip install graphic-pic
+python -m pip install --upgrade graphic-pic
 
 # Editable install from repo root (pure Python, no CMake required)
 pip install -e ".[viz,test]"
@@ -52,7 +52,7 @@ graphic run git-optics --quick --device cuda
 Install the 1.2.0 wheel in a fresh Python environment to run Studio without a checkout. The [public release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) contains five CFT/HEMPT models, normalization statistics and a separate stability classifier. The training corpus is separate.
 
 ```bash
-python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
+python -m pip install --upgrade "graphic-pic[studio]"
 graphic models download
 graphic studio --open
 ```
@@ -132,3 +132,13 @@ pytest modern/tests/pic2d/test_pic2d_git_optics.py \
        modern/tests/pic2d/test_pic2d_magnetic_nozzle.py \
        modern/tests/pic2d/test_pic2d_spt100_annular.py -q
 ```
+
+## 7. Publishing the Python package
+
+Build from a clean checkout at the repository root. The root packaging configuration includes the MDO and surrogate modules Studio needs. Building from `modern/` alone omits these files.
+
+1. Update `modern/src/cft_revival/_version.py` and `CITATION.cff`. Run `uv build` and `uvx twine check --strict dist/*` in a clean build directory.
+2. Install the resulting wheel in a fresh virtual environment and run `python -I modern/scripts/smoke_wheel.py`. Repeat in a second environment with the wheel’s `[studio]` extra, `graphic models download` and `python -I modern/scripts/smoke_wheel.py --twin`.
+3. Record SHA-256 digests of the tested wheel and source archive. Attach those exact files and their checksums to the GitHub release tagged `vX.Y.Z`.
+4. When authorized to publish, run [Publish verified GraPHIC release to PyPI](https://github.com/terrorproforma/GraPHIC/actions/workflows/publish-pypi.yml) from `main`. Enter the version without the `v` and both local digests. The workflow checks the downloads and uses PyPI Trusted Publishing through the `pypi` environment.
+5. Verify both PyPI digests and repeat the Studio check in a new environment using `python -m pip install "graphic-pic[studio]==X.Y.Z"`.

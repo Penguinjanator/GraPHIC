@@ -30,7 +30,7 @@ For **Studio and the five pretrained models**, go to [AI Twin and PIC validation
 The core package includes SHA-256-pinned cross sections and CUDA C++ kernel sources. For the five-model AI Twin, use the [Studio install](#ai-twin-and-pic-validation).
 
 ```bash
-python -m pip install graphic-pic
+python -m pip install --upgrade graphic-pic
 
 # Verify GPU visibility, bundled cross sections, and CLI presets
 graphic info
@@ -57,13 +57,15 @@ pip install -e ".[viz,test]"
 
 ### AI Twin and PIC validation
 
-The [GraPHIC 1.2.0 wheel](https://github.com/terrorproforma/GraPHIC/releases/tag/v1.2.0) includes Studio, the CFT design builder and the model architectures. In a fresh Python 3.10+ environment on Linux, macOS or Windows PowerShell, install the wheel and download the [public v3 weights](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). No repository clone is required.
+The [GraPHIC package on PyPI](https://pypi.org/project/graphic-pic/) includes Studio, the CFT design builder and the model architectures. In a fresh Python 3.10+ environment on Linux, macOS or Windows PowerShell, install the wheel and download the [public v3 weights](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). No repository clone is required.
 
 ```bash
-python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
+python -m pip install --upgrade "graphic-pic[studio]"
 graphic models download
 graphic studio --open
 ```
+
+For version 1.2.0, use `python -m pip install "graphic-pic[studio]==1.2.0"`. The [GitHub release](https://github.com/terrorproforma/GraPHIC/releases/tag/v1.2.0) includes the wheel, source archive and SHA-256 checksums.
 
 For development, replace the first command with `python -m pip install -e ".[studio]"` from the root of a current checkout. The download and launch commands are the same.
 

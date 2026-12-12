@@ -4,18 +4,18 @@
 
 [![PyPI](https://img.shields.io/pypi/v/graphic-pic.svg)](https://pypi.org/project/graphic-pic/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](modern/pyproject.toml)
-[![Custom CUDA C++ & Warp](https://img.shields.io/badge/GPU-Custom%20CUDA%20C%2B%2B%20%2B%20Warp-76b900.svg)](modern/pyproject.toml)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
+[![Custom CUDA C++ & Warp](https://img.shields.io/badge/GPU-Custom%20CUDA%20C%2B%2B%20%2B%20Warp-76b900.svg)](pyproject.toml)
 [![AI Twin v3](https://img.shields.io/badge/AI%20Twin-v3%20%C2%B7%20159%20MiB-0b7a0b.svg)](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3)
 
 ## GraPHIC Studio and the AI Twin
 
 Predict a CFT/HEMPT design locally, then compare the prediction with a kinetic PIC simulation. The [AI Twin v3 release](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3) includes five trained models, their normalization statistics and a separate stability classifier. The 159 MiB download excludes training episodes.
 
-Install the [GraPHIC 1.2.0 wheel](https://github.com/terrorproforma/GraPHIC/releases/tag/v1.2.0) in a fresh Python 3.10+ environment. No clone or cloud account is required.
+Install [GraPHIC from PyPI](https://pypi.org/project/graphic-pic/) in a fresh Python 3.10+ environment. No clone or cloud account is required.
 
 ```bash
-python -m pip install --upgrade "graphic-pic[studio] @ https://github.com/terrorproforma/GraPHIC/releases/download/v1.2.0/graphic_pic-1.2.0-py3-none-any.whl"
+python -m pip install --upgrade "graphic-pic[studio]"
 graphic models download
 graphic studio --open
 ```
@@ -31,7 +31,7 @@ Open [Studio](http://127.0.0.1:8765/), choose a design and edit a parameter. The
 The simulator CLI can run benchmarks without a checkout. This example uses CPU. On an NVIDIA GPU, replace `--device cpu` with `--device cuda`. For the AI Twin, use the Studio installation above.
 
 ```bash
-python -m pip install graphic-pic
+python -m pip install --upgrade graphic-pic
 graphic info
 graphic run git-optics --quick --device cpu
 ```
