@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import runpy
 import sys
 import tempfile
 from pathlib import Path
@@ -184,7 +185,10 @@ def test_multifidelity_dag_composition() -> None:
 
 
 def test_exporter_and_graphic_dataset_roundtrip(tmp_path: Path) -> None:
-    from scripts.export_graphic_dataset import convert_graphic_snapshot, write_dataset_bundle
+    # Studio also loads MDO/scripts. Resolve the exporter within this source tree.
+    exporter = runpy.run_path(str(SURROGATE_ROOT / "scripts" / "export_graphic_dataset.py"))
+    convert_graphic_snapshot = exporter["convert_graphic_snapshot"]
+    write_dataset_bundle = exporter["write_dataset_bundle"]
 
     # Create a mock raw GraPHIC .npz + .json snapshot
     raw_dir = tmp_path / "raw_runs"
